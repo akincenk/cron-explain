@@ -37,11 +37,27 @@ func (s *Schedule) isAll(f Field) bool {
 
 func (s *Schedule) allSingle(f Field) bool {
 	for _, p := range s.parts[f] {
-		if !p.single() {
+		if !p.listed(f) {
 			return false
 		}
 	}
 	return true
+}
+
+// listed reports whether Explain spells out the part's values one by one:
+// single values, and steps that do not divide their range evenly ("*/7" in
+// the hour field runs at 00, 07, 14 and 21, so "every 7 hours" would be wrong).
+func (p part) listed(f Field) bool {
+	if p.single() {
+		return true
+	}
+	if p.step == 1 {
+		return false
+	}
+	if p.star {
+		return (specs[f].max-specs[f].min+1)%p.step != 0
+	}
+	return (p.hi-p.lo)%p.step != 0
 }
 
 func (s *Schedule) timePhrase() string {
@@ -101,10 +117,14 @@ func (s *Schedule) fieldPhrase(f Field) string {
 	var others []string
 	for _, p := range s.parts[f] {
 		switch {
-		case p.single() && f == Hour:
-			singles = append(singles, fmt.Sprintf("%02d", p.lo))
-		case p.single():
-			singles = append(singles, fmt.Sprint(p.lo))
+		case p.listed(f):
+			for v := p.lo; v <= p.hi; v += p.step {
+				if f == Hour {
+					singles = append(singles, fmt.Sprintf("%02d", v))
+				} else {
+					singles = append(singles, fmt.Sprint(v))
+				}
+			}
 		case p.star:
 			others = append(others, fmt.Sprintf("every %d %ss", p.step, unit))
 		case f == Hour && p.step == 1:

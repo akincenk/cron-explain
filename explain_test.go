@@ -27,6 +27,17 @@ func TestExplain(t *testing.T) {
 		{"30 */5 * * * *", "At second 30, every 5 minutes."},
 		{"0 0 * * * *", "At minute 0 of every hour."},
 		{"15 30 9 * * *", "At 09:30:15."},
+		// Uneven steps list their values: "every 7 hours" would be wrong after 21:00.
+		// Even steps keep the short form.
+		{"0 */7 * * *", "At 00:00, 07:00, 14:00 and 21:00."},
+		{"*/25 * * * *", "At minutes 0, 25 and 50 of every hour."},
+		{"0 8-20/5 * * *", "At 08:00, 13:00 and 18:00."},
+		{"15 */5 * * 1-5", "At 00:15, 05:15, 10:15, 15:15 and 20:15, on Monday through Friday."},
+		{"*/7 9 * * *", "At 09:00, 09:07, 09:14, 09:21, 09:28, 09:35, 09:42, 09:49 and 09:56."},
+		{"0 */7,12 * * *", "At 00:00, 07:00, 12:00, 14:00 and 21:00."},
+		{"*/40 * * * * *", "At seconds 0 and 40 of every minute."},
+		{"0 */6 * * *", "At minute 0, every 6 hours."},
+		{"0 0-12/6 * * *", "At minute 0, every 6 hours from 00:00 through 12:59."},
 	}
 	for _, tt := range tests {
 		if got := mustParse(t, tt.expr).Explain(); got != tt.want {
