@@ -19,7 +19,7 @@ Planned work, about 30 hours in total. Each item has a GitHub issue with the `ro
 
 ## Use in CI
 
-10. **`-strict` exit code** (2 h). Exit non-zero when warnings are found, with `-ignore code,code` to allow known ones. Document a GitHub Actions step and a pre-commit hook that check crontab files in a repository.
+10. **`-strict` exit code** (2 h). Exit non-zero when warnings are found, with `-ignore code,code` to allow known ones. Document a GitHub Actions step and a pre-commit hook that check crontab files in a repository. **Done:** `-strict` exits 3 (errors still exit 1 first), `-ignore` refuses unknown codes; README has both examples.
 
 ## Quality
 

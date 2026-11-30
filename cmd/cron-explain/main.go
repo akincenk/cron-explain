@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strings"
 	"time"
 	_ "time/tzdata" // fallback zone data for systems without it
@@ -31,6 +32,7 @@ Examples:
   cron-explain -json '@weekly'
   cron-explain -n 1 -file mycrontab
   cron-explain -system -file /etc/cron.d/backup
+  cron-explain -strict -ignore uneven-step -file mycrontab
 
 Flags:
 `
@@ -52,6 +54,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 	asJSON := fs.Bool("json", false, "print JSON instead of text")
 	file := fs.String("file", "", `check every job line of this crontab file ("-" reads standard input)`)
 	system := fs.Bool("system", false, "with -file: lines have a user column after the schedule, as in /etc/crontab and /etc/cron.d")
+	strict := fs.Bool("strict", false, "exit 3 when any warning is left after -ignore (for CI checks)")
+	ignoreText := fs.String("ignore", "", "comma-separated warning codes to leave out, such as dst-skip,uneven-step")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -65,6 +69,17 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 	if *system && *file == "" {
 		fmt.Fprintln(stderr, "cron-explain: -system needs -file")
 		return 2
+	}
+	ignore := map[string]bool{}
+	for _, c := range strings.Split(*ignoreText, ",") {
+		if c = strings.TrimSpace(c); c == "" {
+			continue
+		}
+		if !warningCodes[c] {
+			fmt.Fprintf(stderr, "cron-explain: -ignore: unknown warning code %q (known: %s)\n", c, strings.Join(sortedCodes(), ", "))
+			return 2
+		}
+		ignore[c] = true
 	}
 	if *n < 0 || *n > 1000 {
 		fmt.Fprintln(stderr, "cron-explain: -n must be between 0 and 1000")
@@ -88,7 +103,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 	}
 
 	if *file != "" {
-		return runFile(*file, *system, stdin, stdout, stderr, loc, from, *n, *asJSON)
+		return runFile(*file, *system, stdin, stdout, stderr, loc, from, *n, *asJSON, ignore, *strict)
 	}
 
 	// Joining lets an unquoted expression with no "*" still work: 0 9 1 1 1
@@ -97,7 +112,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 		fmt.Fprintf(stderr, "cron-explain: %v\n", err)
 		return 1
 	}
-	r := newReport(s, loc, from, *n)
+	r := newReport(s, loc, from, *n, ignore)
 	if *asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -105,19 +120,42 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 			fmt.Fprintf(stderr, "cron-explain: %v\n", err)
 			return 1
 		}
-		return 0
+	} else {
+		printText(stdout, r.Expression, *r, s, *n)
 	}
-	printText(stdout, r.Expression, *r, s, *n)
+	if *strict && len(r.Warnings) > 0 {
+		return 3
+	}
 	return 0
 }
 
-func newReport(s *cronexplain.Schedule, loc *time.Location, from time.Time, n int) *report {
+// warningCodes are the codes Check can return; -ignore refuses others so a
+// typo does not silently let a warning through.
+var warningCodes = map[string]bool{
+	"never-runs": true, "day-or-weekday": true, "star-step-day": true, "uneven-step": true,
+	"short-month": true, "leap-day": true, "dst-skip": true, "dst-repeat": true,
+}
+
+func sortedCodes() []string {
+	out := make([]string, 0, len(warningCodes))
+	for c := range warningCodes {
+		out = append(out, c)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func newReport(s *cronexplain.Schedule, loc *time.Location, from time.Time, n int, ignore map[string]bool) *report {
 	r := &report{
 		Expression:  s.String(),
 		Description: s.Explain(),
 		TimeZone:    zoneName(loc),
 		Runs:        []runEntry{},
-		Warnings:    s.Check(from, loc),
+	}
+	for _, w := range s.Check(from, loc) {
+		if !ignore[w.Code] {
+			r.Warnings = append(r.Warnings, w)
+		}
 	}
 	for _, o := range s.Next(from, loc, n) {
 		r.Runs = append(r.Runs, toRun(o))
@@ -137,8 +175,9 @@ type fileEntry struct {
 }
 
 // runFile checks every job line of a crontab. It exits 1 when any line
-// has an error and still reports the other lines.
-func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer, loc *time.Location, from time.Time, n int, asJSON bool) int {
+// has an error and still reports the other lines; with strict it exits 3
+// when there are warnings but no errors.
+func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer, loc *time.Location, from time.Time, n int, asJSON bool, ignore map[string]bool, strict bool) int {
 	in := stdin
 	if path != "-" {
 		f, err := os.Open(path)
@@ -172,7 +211,7 @@ func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer
 		case z == nil:
 			fe.Error = fmt.Sprintf("line %d: unknown time zone %q in CRON_TZ", e.Line, e.TZ)
 		default:
-			fe.report = newReport(e.Schedule, z, from, n)
+			fe.report = newReport(e.Schedule, z, from, n, ignore)
 		}
 		if fe.Error != "" {
 			code = 1
@@ -207,6 +246,13 @@ func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer
 		}
 	} else {
 		fmt.Fprintln(stdout, "\n"+summary(out))
+	}
+	if code == 0 && strict {
+		for _, e := range out {
+			if e.report != nil && len(e.Warnings) > 0 {
+				return 3
+			}
+		}
 	}
 	return code
 }
