@@ -111,8 +111,39 @@ The exit code is 1 when any line has an error; the other lines are still reporte
 | `-json` | off | print JSON (`expression`, `description`, `time_zone`, `runs`, `warnings`) |
 | `-file` | none | check every job line of a crontab file, `-` for standard input |
 | `-system` | off | with `-file`: lines have a user column (`/etc/crontab`, `/etc/cron.d`) |
+| `-strict` | off | exit 3 when any warning is left after `-ignore` |
+| `-ignore` | none | comma-separated warning codes to leave out, such as `dst-skip,uneven-step`; an unknown code is an error |
 
-Exit codes: 0 success, 1 invalid expression (or any invalid line with `-file`), 2 invalid flags or unreadable file.
+Exit codes: 0 success, 1 invalid expression (or any invalid line with `-file`), 2 invalid flags or unreadable file, 3 warnings with `-strict` (only when nothing is invalid).
+
+### Checking crontab files in CI
+
+`-strict` turns warnings into a failing exit code, and `-ignore` allows the ones you have accepted. `-n 0` leaves out the run list. A GitHub Actions step for a repository that keeps crontabs under `deploy/cron/`:
+
+```yaml
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+      - name: Check crontabs
+        run: |
+          go install github.com/akincenk/cron-explain/cmd/cron-explain@latest
+          for f in deploy/cron/*; do
+            cron-explain -strict -ignore uneven-step -n 0 -tz UTC -file "$f" || exit 1
+          done
+```
+
+Pin `@latest` to a release tag (for example `@v0.1.0`) to keep results stable. The same check as a local [pre-commit](https://pre-commit.com) hook, with `cron-explain` already on the `PATH`. pre-commit passes the changed files as arguments and `-file` takes one path, so the entry loops over them:
+
+```yaml
+repos:
+  - repo: local
+    hooks:
+      - id: cron-explain
+        name: cron-explain
+        entry: sh -c 'for f; do cron-explain -strict -n 0 -tz UTC -file "$f" || exit 1; done' --
+        language: system
+        files: ^deploy/cron/
+```
 
 ## Library
 
