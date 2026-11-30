@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -169,5 +170,75 @@ func TestFileUsageErrors(t *testing.T) {
 		if code, _, _ := runCLI(args...); code != 2 {
 			t.Errorf("%v: exit %d, want 2", args, code)
 		}
+	}
+}
+
+func TestStrict(t *testing.T) {
+	tests := []struct {
+		args []string
+		code int
+	}{
+		{[]string{"0 */7 * * *"}, 0},                                      // warning, but not strict
+		{[]string{"-strict", "0 */7 * * *"}, 3},                           // uneven-step left
+		{[]string{"-strict", "-ignore", "uneven-step", "0 */7 * * *"}, 0}, // ignored
+		{[]string{"-strict", "0 9 * * *"}, 0},                             // no warnings in UTC
+		{[]string{"-strict", "-ignore", "uneven-step", "0 0 30 2 *"}, 3},  // never-runs left
+	}
+	for _, tt := range tests {
+		code, out, errOut := runCLI(append([]string{"-tz", "UTC", "-n", "0"}, tt.args...)...)
+		if code != tt.code {
+			t.Errorf("%v: exit %d, want %d\n%s%s", tt.args, code, tt.code, out, errOut)
+		}
+	}
+	_, out, _ := runCLI("-tz", "UTC", "-n", "0", "-ignore", "uneven-step", "0 */7 * * *")
+	if strings.Contains(out, "uneven-step") {
+		t.Errorf("ignored warning still printed:\n%s", out)
+	}
+}
+
+func TestStrictFile(t *testing.T) {
+	warn := writeFile(t, "0 */7 * * * /bin/a\n0 9 * * * /bin/b\n")
+	if code, _, _ := runCLI("-tz", "UTC", "-n", "0", "-strict", "-file", warn); code != 3 {
+		t.Errorf("warnings only: exit %d, want 3", code)
+	}
+	if code, _, _ := runCLI("-tz", "UTC", "-n", "0", "-strict", "-ignore", " uneven-step , dst-skip", "-file", warn); code != 0 {
+		t.Errorf("all ignored: exit %d, want 0", code)
+	}
+	bad := writeFile(t, "0 */7 * * * /bin/a\n61 * * * * /bin/b\n")
+	if code, _, _ := runCLI("-tz", "UTC", "-n", "0", "-strict", "-file", bad); code != 1 {
+		t.Errorf("errors win over warnings: exit %d, want 1", code)
+	}
+}
+
+func TestIgnoreUnknownCode(t *testing.T) {
+	code, _, errOut := runCLI("-ignore", "uneven-steps", "0 9 * * *")
+	if code != 2 || !strings.Contains(errOut, `unknown warning code "uneven-steps"`) || !strings.Contains(errOut, "never-runs, ") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+}
+
+// TestWarningCodesComplete keeps -ignore in step with the library: every
+// code the library can return must be accepted.
+func TestWarningCodesComplete(t *testing.T) {
+	files, _ := filepath.Glob("../../*.go")
+	codeRe := regexp.MustCompile(`\{"([a-z]+(?:-[a-z]+)+)", `) // Warning{"code", ... or {{"code", ...
+	found := map[string]bool{}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range codeRe.FindAllStringSubmatch(string(src), -1) {
+			found[m[1]] = true
+			if !warningCodes[m[1]] {
+				t.Errorf("%s: code %q missing from warningCodes", f, m[1])
+			}
+		}
+	}
+	if len(found) != len(warningCodes) {
+		t.Errorf("found %d codes in the library, warningCodes has %d", len(found), len(warningCodes))
 	}
 }
