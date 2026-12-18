@@ -39,6 +39,8 @@ People who write or review crontab lines, CI schedules and job scheduler setting
 | `leap-day` | February 29 exists only in leap years. |
 | `dst-skip` | A run time falls in the hour skipped when clocks move forward (within the next year). |
 | `dst-repeat` | A run time falls in the hour that happens twice when clocks move back (within the next year). |
+| `quartz-l-saturday` | Quartz only: `L` alone in the day of week field, which Quartz reads as Saturday, not the last day. |
+| `quartz-w-several-times` | Quartz only: `W` with more than one run time a day. On a day that `W` moves, Quartz 2.5.2 can fire only some of them. |
 
 ## Supported syntax
 
@@ -48,11 +50,31 @@ People who write or review crontab lines, CI schedules and job scheduler setting
 - Month names `JAN`-`DEC` and weekday names `SUN`-`SAT`, any case. `0` and `7` both mean Sunday.
 - Macros `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight`, `@hourly`, `@reboot`.
 
-Quartz syntax (`?`, `L`, `W`, `#`, a year field) is planned, see [ROADMAP.md](ROADMAP.md).
+With `-dialect quartz`, Quartz Scheduler syntax; see [Quartz](#quartz) below.
 
 ### Day of month and day of week
 
 Like Vixie cron and cronie, a day field that starts with `*` (including `*/2`) counts as "not set". When both day fields are set, a day matches if either one matches. Otherwise both have to match.
+
+### Quartz
+
+`-dialect quartz` (`ParseDialect(expr, cronexplain.Quartz)` in Go) reads expressions for the Java [Quartz Scheduler](https://github.com/quartz-scheduler/quartz) `CronExpression`:
+
+- Six fields: second, minute, hour, day of month, month, day of week, and an optional seventh field for the year (1970 to 2199).
+- Weekdays are numbered 1 (Sunday) to 7 (Saturday). `2-6` is Monday to Friday here, but Tuesday to Saturday in standard cron.
+- Exactly one of the two day fields is `?`. Quartz does not support setting both.
+- Day of month: `L` is the last day, `L-3` the last day minus 3 (January 28), `LW` the last weekday, `15W` the weekday (Monday to Friday) nearest the 15th, never moving into another month. They can be listed with plain days: `1,L` is the first and the last day.
+- Day of week: `6L` is the last Friday, `6#3` the third Friday (no run in months without a fifth one for `#5`). `L` alone means Saturday, which gets a warning.
+- Ranges can wrap around: `22-2` in the hour field, `NOV-FEB`, `FRI-MON`.
+- No macros such as `@daily`.
+
+The rules come from Quartz's documentation and, where it is vague, its source code. Results were compared with the real Quartz 2.5.2 library on about 30,000 random expressions; [testdata/quartz](testdata/quartz) keeps 400 of them with Quartz's own answers, and the tests check every one. Where cron-explain and Quartz 2.5.2 differ:
+
+- Quartz accepts `1-5W`, `2-6L` and `2#1,6` but ignores part of them (the `W`, the `L`, and the `6`). cron-explain refuses them and says what Quartz would do.
+- When `W` moves a run to another day and the expression has several run times a day, Quartz 2.5.2 fires only some of them: `0 0/15 9 15W * ?` runs only at 09:00 on Monday 2027-08-16, because the 15th is a Sunday. cron-explain lists all four times and warns.
+- cron-explain looks 30 years ahead; Quartz looks further for rare dates such as the fifth Sunday of February.
+
+A standard expression that fails to parse but looks like Quartz (a `?` or `#`, seven fields, or `L` or `W` in the day of month of a six-field expression) gets a hint to use `-dialect quartz`.
 
 ### Daylight saving time
 
@@ -113,6 +135,7 @@ The exit code is 1 when any line has an error; the other lines are still reporte
 | `-system` | off | with `-file`: lines have a user column (`/etc/crontab`, `/etc/cron.d`) |
 | `-strict` | off | exit 3 when any warning is left after `-ignore` |
 | `-ignore` | none | comma-separated warning codes to leave out, such as `dst-skip,uneven-step`; an unknown code is an error |
+| `-dialect` | `standard` | `standard` (Vixie cron, cronie) or `quartz` (Quartz Scheduler); `quartz` reads one expression, not `-file` |
 
 Exit codes: 0 success, 1 invalid expression (or any invalid line with `-file`), 2 invalid flags or unreadable file, 3 warnings with `-strict` (only when nothing is invalid).
 
