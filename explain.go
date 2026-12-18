@@ -21,7 +21,7 @@ func (s *Schedule) Explain() string {
 		day, month = fmt.Sprintf("on %s %d", monthName(m[0]), d[0]), "" // "on January 1"
 	}
 	var out []string
-	for _, p := range []string{s.timePhrase(), day, month} {
+	for _, p := range []string{s.timePhrase(), day, month, s.yearPhrase()} {
 		if p != "" {
 			out = append(out, p)
 		}
@@ -155,6 +155,19 @@ func (s *Schedule) fieldPhrase(f Field) string {
 }
 
 func (s *Schedule) dayPhrase() string {
+	if len(s.domRules) > 0 {
+		var out []string
+		if s.domPlain {
+			out = append(out, s.domPhrase())
+		}
+		for _, r := range s.domRules {
+			out = append(out, r.phrase())
+		}
+		return joinAnd(out)
+	}
+	if s.dowRule != nil {
+		return s.dowRule.phrase()
+	}
 	domAll, dowAll := s.isAll(DayOfMonth), s.isAll(DayOfWeek)
 	if domAll && dowAll {
 		return ""

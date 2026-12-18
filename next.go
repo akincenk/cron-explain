@@ -85,8 +85,23 @@ func (s *Schedule) Next(from time.Time, loc *time.Location, n int) []Occurrence 
 // matchesDay applies the cron day rule: when both day fields are restricted
 // a day matches if either one does, otherwise both must match.
 func (s *Schedule) matchesDay(day time.Time) bool {
-	if !s.has(Month, int(day.Month())) {
+	if !s.has(Month, int(day.Month())) || !s.matchesYear(day.Year()) {
 		return false
+	}
+	if s.quartz {
+		// One day field is "?", which matches every day; Quartz never ORs.
+		dom := s.has(DayOfMonth, day.Day())
+		if len(s.domRules) > 0 {
+			dom = dom && s.domPlain
+			for _, r := range s.domRules {
+				dom = dom || r.matches(day)
+			}
+		}
+		dow := s.has(DayOfWeek, int(day.Weekday()))
+		if s.dowRule != nil {
+			dow = s.dowRule.matches(day)
+		}
+		return dom && dow
 	}
 	dom := s.has(DayOfMonth, day.Day())
 	dow := s.has(DayOfWeek, int(day.Weekday()))

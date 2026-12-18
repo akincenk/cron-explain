@@ -24,6 +24,12 @@ func (s *Schedule) Check(from time.Time, loc *time.Location) []Warning {
 		return []Warning{{"never-runs", "This schedule never runs: no date matches every field (for example February 30, or day 31 in a month that has 30 days)."}}
 	}
 	var w []Warning
+	if s.saturdayL {
+		w = append(w, Warning{"quartz-l-saturday", "In Quartz, L alone in the day of week field means 7 (Saturday), not the last day of the month. For the last day put L in the day of month field (\"0 0 12 L * ?\"); for the last Friday use 6L."})
+	}
+	if s.hasNearestWeekday() && len(s.values(Second))*len(s.values(Minute))*len(s.values(Hour)) > 1 {
+		w = append(w, Warning{"quartz-w-several-times", "W with more than one run time a day: when W moves the run to another day, Quartz 2.5.2 can fire only some of that day's times (for example only 09:00 of \"0 0/15 9 15W * ?\" when the 15th is a Sunday). The run list shows every time the expression describes."})
+	}
 	domR, dowR := s.restricted(DayOfMonth), s.restricted(DayOfWeek)
 	switch {
 	case domR && dowR:

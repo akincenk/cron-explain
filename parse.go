@@ -28,6 +28,15 @@ type fieldSpec struct {
 	names    map[string]int
 }
 
+// top is the highest value "*" and "a/n" reach. In the standard day of
+// week field 7 is a second name for Sunday, so they stop at 6.
+func (sp fieldSpec) top() int {
+	if sp.min == 0 && sp.max == 7 {
+		return 6
+	}
+	return sp.max
+}
+
 var monthNames = map[string]int{
 	"JAN": 1, "FEB": 2, "MAR": 3, "APR": 4, "MAY": 5, "JUN": 6,
 	"JUL": 7, "AUG": 8, "SEP": 9, "OCT": 10, "NOV": 11, "DEC": 12,
@@ -48,6 +57,28 @@ var specs = [...]fieldSpec{
 
 func (f Field) String() string { return specs[f].name }
 
+// Dialect selects which cron syntax ParseDialect reads.
+type Dialect int
+
+const (
+	// Standard is Vixie cron and cronie: five fields, or six with seconds.
+	Standard Dialect = iota
+	// Quartz is the Java Quartz Scheduler's CronExpression: seconds first,
+	// an optional year last, "?" in one day field, L, W and #, and
+	// weekdays numbered 1 (Sunday) to 7 (Saturday).
+	Quartz
+)
+
+// quartzDayNames numbers weekdays the Quartz way, 1 = Sunday.
+var quartzDayNames = map[string]int{
+	"SUN": 1, "MON": 2, "TUE": 3, "WED": 4, "THU": 5, "FRI": 6, "SAT": 7,
+}
+
+var (
+	quartzDowSpec = fieldSpec{"day of week", 1, 7, quartzDayNames}
+	yearSpec      = fieldSpec{"year", 1970, 2199, nil}
+)
+
 // part is one comma-separated item of a field: a single value, a range,
 // or a stepped range. A star is a range over the whole field with star set.
 type part struct {
@@ -64,6 +95,14 @@ type Schedule struct {
 	hasSeconds bool
 	parts      [6][]part
 	bits       [6]uint64
+
+	// Quartz only.
+	quartz    bool
+	domRules  []*dayRule // L and W items in day of month
+	domPlain  bool       // day of month also lists plain days
+	dowRule   *dayRule   // nL or n#k in day of week
+	years     []part     // empty means every year
+	saturdayL bool       // "L" alone in day of week, which Quartz reads as Saturday
 }
 
 // ParseError reports a problem with one field of an expression.
@@ -96,7 +135,16 @@ var macros = map[string]string{
 // @hourly and @reboot. Month and weekday names (JAN, MON) are accepted in any case, and
 // both 0 and 7 mean Sunday.
 func Parse(expr string) (*Schedule, error) {
+	return ParseDialect(expr, Standard)
+}
+
+// ParseDialect reads expr in the given dialect. For Quartz see
+// parseQuartz; Standard is the same as Parse.
+func ParseDialect(expr string, d Dialect) (*Schedule, error) {
 	s := &Schedule{expr: strings.TrimSpace(expr)}
+	if d == Quartz {
+		return s, s.parseQuartz(expr)
+	}
 	text := s.expr
 	if strings.EqualFold(text, "@reboot") {
 		s.reboot = true
@@ -116,52 +164,96 @@ func Parse(expr string) (*Schedule, error) {
 	case 6:
 		s.hasSeconds = true
 	default:
-		return nil, &ParseError{Expr: expr, Msg: fmt.Sprintf("expected 5 fields (or 6 with seconds), got %d", len(fields))}
+		return nil, &ParseError{Expr: expr, Msg: fmt.Sprintf("expected 5 fields (or 6 with seconds), got %d%s", len(fields), quartzHint(fields))}
 	}
 	for i, text := range fields {
 		f := Field(i)
-		parts, err := parseField(text, specs[f])
+		parts, err := parseField(text, specs[f], false)
 		if err != nil {
-			return nil, &ParseError{Expr: expr, Field: f.String(), Msg: err.Error()}
+			return nil, &ParseError{Expr: expr, Field: f.String(), Msg: err.Error() + quartzHint(fields)}
 		}
-		s.parts[f] = parts
-		for _, p := range parts {
-			for v := p.lo; v <= p.hi; v += p.step {
-				if f == DayOfWeek && v == 7 {
-					s.bits[f] |= 1 // 7 is Sunday, like 0
-					break
-				}
-				s.bits[f] |= 1 << uint(v)
-			}
-		}
+		s.setParts(f, parts)
 	}
 	return s, nil
 }
 
-func parseField(text string, spec fieldSpec) ([]part, error) {
+func (s *Schedule) setParts(f Field, parts []part) {
+	s.parts[f] = parts
+	for _, p := range parts {
+		for v := p.lo; v <= p.hi; v += p.step {
+			if f == DayOfWeek && v == 7 {
+				s.bits[f] |= 1 // 7 is Sunday, like 0
+				break
+			}
+			s.bits[f] |= 1 << uint(v)
+		}
+	}
+}
+
+// quartzHint points at -dialect quartz when a standard expression that
+// failed to parse uses Quartz-only syntax.
+func quartzHint(fields []string) string {
+	quartz := len(fields) == 7 || strings.ContainsAny(strings.Join(fields, " "), "?#")
+	if len(fields) >= 6 {
+		quartz = quartz || strings.ContainsAny(strings.ToUpper(fields[3]), "LW")
+	}
+	if quartz {
+		return " (this looks like a Quartz expression; Quartz syntax is read with -dialect quartz)"
+	}
+	return ""
+}
+
+func parseField(text string, spec fieldSpec, wrap bool) ([]part, error) {
 	var parts []part
 	for _, item := range strings.Split(text, ",") {
 		if item == "" {
 			return nil, fmt.Errorf("empty item in %q", text)
 		}
-		p, err := parseItem(item, spec)
+		p, err := parseItem(item, spec, wrap)
 		if err != nil {
 			return nil, err
 		}
-		parts = append(parts, p)
+		parts = append(parts, p...)
 	}
 	return parts, nil
 }
 
-func parseItem(item string, spec fieldSpec) (part, error) {
+// parseItem reads one comma-separated item. With wrap, a range that ends
+// before it starts runs past the top of the field and on from the bottom,
+// as Quartz reads "22-2" (22, 23, 0, 1, 2); it comes back as two parts.
+func parseItem(item string, spec fieldSpec, wrap bool) ([]part, error) {
+	p, err := parseOne(item, spec, wrap)
+	if err != nil || p.hi >= p.lo {
+		return []part{p}, err
+	}
+	size := spec.max - spec.min + 1
+	var low, high []int
+	for v := p.lo; v <= p.hi+size; v += p.step {
+		if v > spec.max {
+			low = append(low, v-size)
+		} else {
+			high = append(high, v)
+		}
+	}
+	var out []part
+	for _, vals := range [][]int{high, low} {
+		switch len(vals) {
+		case 0:
+		case 1:
+			out = append(out, part{lo: vals[0], hi: vals[0], step: 1})
+		default:
+			out = append(out, part{lo: vals[0], hi: vals[len(vals)-1], step: p.step})
+		}
+	}
+	return out, nil
+}
+
+func parseOne(item string, spec fieldSpec, wrap bool) (part, error) {
 	rangeText, stepText, hasStep := strings.Cut(item, "/")
 	p := part{step: 1}
 	switch {
 	case rangeText == "*":
-		p.lo, p.hi, p.star = spec.min, spec.max, true
-		if spec.name == "day of week" {
-			p.hi = 6
-		}
+		p.lo, p.hi, p.star = spec.min, spec.top(), true
 	default:
 		loText, hiText, isRange := strings.Cut(rangeText, "-")
 		lo, err := parseValue(loText, spec)
@@ -174,16 +266,13 @@ func parseItem(item string, spec fieldSpec) (part, error) {
 			if err != nil {
 				return p, err
 			}
-			if hi < lo {
+			if hi < lo && !wrap {
 				return p, fmt.Errorf("range %s starts after it ends", rangeText)
 			}
 			p.hi = hi
 		} else if hasStep {
 			// "5/15" means "5-max/15", as in most cron implementations.
-			p.hi = spec.max
-			if spec.name == "day of week" {
-				p.hi = 6
-			}
+			p.hi = spec.top()
 		}
 	}
 	if hasStep {
