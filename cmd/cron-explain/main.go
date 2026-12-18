@@ -66,7 +66,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 		}
 		return 2
 	}
-	if (fs.NArg() == 0) == (*file == "") {
+	if *file != "" && fs.NArg() > 0 {
+		// A shell glob such as "-file deploy/*" leaves the other paths here.
+		fmt.Fprintf(stderr, "cron-explain: -file takes one path; also got %s (run once per file)\n", strings.Join(fs.Args(), ", "))
+		return 2
+	}
+	if fs.NArg() == 0 && *file == "" {
 		fs.Usage()
 		return 2
 	}

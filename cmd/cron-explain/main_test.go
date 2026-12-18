@@ -281,3 +281,10 @@ func TestDialectErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestFileWithSeveralPaths(t *testing.T) {
+	code, out, errOut := runCLI("-file", "a.crontab", "b.crontab", "c.crontab")
+	if code != 2 || out != "" || errOut != "cron-explain: -file takes one path; also got b.crontab, c.crontab (run once per file)\n" {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
