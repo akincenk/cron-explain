@@ -242,3 +242,42 @@ func TestWarningCodesComplete(t *testing.T) {
 		t.Errorf("found %d codes in the library, warningCodes has %d", len(found), len(warningCodes))
 	}
 }
+
+func TestDialectQuartz(t *testing.T) {
+	code, out, _ := runCLI("-dialect", "quartz", "-tz", "UTC", "-from", "2027-01-01 00:00", "-n", "2", "0 15 10 ? * 6#3")
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	for _, want := range []string{
+		"At 10:15, on the third Friday of the month.",
+		"2027-01-15 10:15:00 UTC (+00:00) Fri",
+		"2027-02-19 10:15:00 UTC (+00:00) Fri",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+	code, out, _ = runCLI("-dialect", "quartz", "-strict", "-ignore", "quartz-l-saturday", "-n", "0", "0 0 12 ? * L")
+	if code != 0 || strings.Contains(out, "Warnings") {
+		t.Errorf("ignored quartz-l-saturday: exit %d\n%s", code, out)
+	}
+}
+
+func TestDialectErrors(t *testing.T) {
+	tests := []struct {
+		args []string
+		code int
+		msg  string
+	}{
+		{[]string{"-dialect", "spring", "0 0 12 * * *"}, 2, `unknown dialect "spring"`},
+		{[]string{"-dialect", "quartz", "-file", "x"}, 2, "-file is for crontab files"},
+		{[]string{"0 0 12 ? * MON-FRI"}, 1, "-dialect quartz"},
+		{[]string{"-dialect", "quartz", "0 0 12 * * *"}, 1, `needs "?"`},
+	}
+	for _, tt := range tests {
+		code, _, errOut := runCLI(tt.args...)
+		if code != tt.code || !strings.Contains(errOut, tt.msg) {
+			t.Errorf("%v: exit %d, stderr %q; want exit %d and %q", tt.args, code, errOut, tt.code, tt.msg)
+		}
+	}
+}

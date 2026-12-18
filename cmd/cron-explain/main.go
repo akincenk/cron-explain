@@ -25,11 +25,14 @@ EXPRESSION is 5 fields (minute hour day-of-month month day-of-week),
 6 fields with seconds first, or a macro such as @daily. Quote it so the
 shell does not expand "*". With -file, every job line of a crontab is
 checked; CRON_TZ lines in the file override -tz for the lines after them.
+With -dialect quartz, EXPRESSION is a Quartz Scheduler expression with 6
+fields (seconds first) or 7 with a year, such as '0 0 12 ? * MON-FRI'.
 
 Examples:
   cron-explain '*/15 9-17 * * 1-5'
   cron-explain -tz America/Toronto -n 3 '30 2 * * *'
   cron-explain -json '@weekly'
+  cron-explain -dialect quartz '0 15 10 ? * 6#3'
   cron-explain -n 1 -file mycrontab
   cron-explain -system -file /etc/cron.d/backup
   cron-explain -strict -ignore uneven-step -file mycrontab
@@ -56,6 +59,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 	system := fs.Bool("system", false, "with -file: lines have a user column after the schedule, as in /etc/crontab and /etc/cron.d")
 	strict := fs.Bool("strict", false, "exit 3 when any warning is left after -ignore (for CI checks)")
 	ignoreText := fs.String("ignore", "", "comma-separated warning codes to leave out, such as dst-skip,uneven-step")
+	dialectName := fs.String("dialect", "standard", `"standard" (Vixie cron, cronie) or "quartz" (Quartz Scheduler)`)
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -64,6 +68,19 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 	}
 	if (fs.NArg() == 0) == (*file == "") {
 		fs.Usage()
+		return 2
+	}
+	dialect := cronexplain.Standard
+	switch *dialectName {
+	case "standard":
+	case "quartz":
+		dialect = cronexplain.Quartz
+		if *file != "" {
+			fmt.Fprintln(stderr, "cron-explain: -dialect quartz reads one expression; -file is for crontab files")
+			return 2
+		}
+	default:
+		fmt.Fprintf(stderr, "cron-explain: -dialect: unknown dialect %q (known: standard, quartz)\n", *dialectName)
 		return 2
 	}
 	if *system && *file == "" {
@@ -107,7 +124,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 	}
 
 	// Joining lets an unquoted expression with no "*" still work: 0 9 1 1 1
-	s, err := cronexplain.Parse(strings.Join(fs.Args(), " "))
+	s, err := cronexplain.ParseDialect(strings.Join(fs.Args(), " "), dialect)
 	if err != nil {
 		fmt.Fprintf(stderr, "cron-explain: %v\n", err)
 		return 1
@@ -134,6 +151,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 var warningCodes = map[string]bool{
 	"never-runs": true, "day-or-weekday": true, "star-step-day": true, "uneven-step": true,
 	"short-month": true, "leap-day": true, "dst-skip": true, "dst-repeat": true,
+	"quartz-l-saturday": true, "quartz-w-several-times": true,
 }
 
 func sortedCodes() []string {
