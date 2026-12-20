@@ -17,7 +17,7 @@ func (s *Schedule) Explain() string {
 		return "Once, when the cron daemon starts (usually at boot)."
 	}
 	day, month := s.dayPhrase(), s.monthPhrase()
-	if d, m := s.values(DayOfMonth), s.values(Month); len(d) == 1 && len(m) == 1 && s.isAll(DayOfWeek) {
+	if d, m := s.values(DayOfMonth), s.values(Month); day != "" && len(d) == 1 && len(m) == 1 && s.isAll(DayOfWeek) {
 		day, month = fmt.Sprintf("on %s %d", monthName(m[0]), d[0]), "" // "on January 1"
 	}
 	var out []string
@@ -31,8 +31,12 @@ func (s *Schedule) Explain() string {
 }
 
 func (s *Schedule) isAll(f Field) bool {
-	p := s.parts[f]
-	return len(p) == 1 && p[0].star && p[0].step == 1
+	for _, p := range s.parts[f] {
+		if p.star && p.step == 1 {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Schedule) allSingle(f Field) bool {
@@ -158,6 +162,9 @@ func (s *Schedule) dayPhrase() string {
 	if len(s.domRules) > 0 {
 		var out []string
 		if s.domPlain {
+			if s.isAll(DayOfMonth) {
+				return ""
+			}
 			out = append(out, s.domPhrase())
 		}
 		for _, r := range s.domRules {
@@ -169,7 +176,10 @@ func (s *Schedule) dayPhrase() string {
 		return s.dowRule.phrase()
 	}
 	domAll, dowAll := s.isAll(DayOfMonth), s.isAll(DayOfWeek)
-	if domAll && dowAll {
+	// In "5,*" the star covers every day, but the leading 5 still
+	// makes cron use OR when the weekday is also restricted.
+	either := s.restricted(DayOfMonth) && s.restricted(DayOfWeek)
+	if domAll && dowAll || either && (domAll || dowAll) {
 		return ""
 	}
 	var dom, dow string
@@ -184,7 +194,7 @@ func (s *Schedule) dayPhrase() string {
 		return dow
 	case dow == "":
 		return dom
-	case s.restricted(DayOfMonth) && s.restricted(DayOfWeek):
+	case either:
 		return dom + " or " + dow + " (either one is enough)"
 	}
 	return dom + ", but only " + dow

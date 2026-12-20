@@ -114,6 +114,8 @@ func TestQuartzExplain(t *testing.T) {
 		{"0 0 9 LW * ?", "At 09:00, on the last weekday (Monday to Friday) of the month."},
 		{"0 30 6 15W * ?", "At 06:30, on the weekday nearest day 15 of the month (Monday to Friday, never in another month)."},
 		{"0 0 12 1,L * ?", "At 12:00, on day 1 of the month and on the last day of the month."},
+		{"0 0 12 *,L * ?", "At 12:00."},
+		{"0 0 12 ? * * 2028,*", "At 12:00."},
 		{"0 0 18 ? * 6L", "At 18:00, on the last Friday of the month."},
 		{"0 15 10 ? * FRI#3", "At 10:15, on the third Friday of the month."},
 		{"0 0 12 ? * L", "At 12:00, on Saturday."},

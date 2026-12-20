@@ -291,6 +291,8 @@ func (s *Schedule) yearPhrase() string {
 	var plain, stepped []string
 	for _, p := range s.years {
 		switch {
+		case p.star && p.step == 1:
+			return ""
 		case p.single():
 			plain = append(plain, fmt.Sprint(p.lo))
 		case p.step == 1:

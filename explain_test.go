@@ -5,6 +5,15 @@ import "testing"
 func TestExplain(t *testing.T) {
 	tests := []struct{ expr, want string }{
 		{"* * * * *", "Every minute."},
+		{"*,5 * * * *", "Every minute."},
+		{"*/5,8 * * * *", "At minute 8 and every 5 minutes."},
+		{"0 0 *,5 * *", "At 00:00."},
+		{"0 0 * * *,1", "At 00:00."},
+		// The first item still decides whether cron combines the days with OR.
+		{"0 0 *,5 * 1", "At 00:00, on Monday."},
+		{"0 0 5,* * 1", "At 00:00."},
+		{"0 0 5 1 *,1", "At 00:00, on January 5."},
+		{"0 0 5 1 1,*", "At 00:00, in January."},
 		{"*/5 * * * *", "Every 5 minutes."},
 		{"15 * * * *", "At minute 15 of every hour."},
 		{"0 9 * * *", "At 09:00."},
