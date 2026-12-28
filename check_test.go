@@ -23,6 +23,8 @@ func TestCheckCodes(t *testing.T) {
 		{"0 0 31 4,6 *", "never-runs"},
 		{"0 0 1 * 1", "day-or-weekday"},
 		{"0 0 */2 * 1", "star-step-day"},
+		{"0 0 *,5 * 1", ""},
+		{"0 0 5,* * 1", "day-or-weekday"},
 		{"*/7 * * * *", "uneven-step"},
 		{"0 */5 * * *", "uneven-step"},
 		{"*/25 * * * * *", "uneven-step"},
