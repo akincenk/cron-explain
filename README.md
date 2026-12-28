@@ -150,6 +150,8 @@ go build ./cmd/cron-explain
 ./cron-explain '*/15 9-17 * * 1-5'
 ```
 
+Releases after v0.1.0 also have binaries for macOS, Linux and Windows, with their checksums in `SHA256SUMS`. They are not signed, so macOS may refuse to open one you downloaded with a browser.
+
 Quote the expression so your shell does not expand `*`.
 
 ### Crontab files
