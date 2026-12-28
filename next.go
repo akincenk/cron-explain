@@ -2,6 +2,7 @@ package cronexplain
 
 import (
 	"fmt"
+	"iter"
 	"slices"
 	"time"
 )
@@ -94,10 +95,14 @@ func (s *Schedule) Next(from time.Time, loc *time.Location, n int) []Occurrence 
 	end := day.AddDate(searchYears, 0, 0)
 	runs := 0
 	for ; day.Before(end); day = day.AddDate(0, 0, 1) {
+		if !s.has(Month, int(day.Month())) {
+			day = time.Date(day.Year(), day.Month()+1, 0, 0, 0, 0, 0, time.UTC) // its last day
+			continue
+		}
 		if !s.matchesDay(day) {
 			continue
 		}
-		for _, o := range s.runsOnDay(day, loc) {
+		for o := range s.runsAfter(from, day, loc) {
 			if !o.Wall.After(fromWall) && o.Kind == Skipped {
 				continue
 			}
@@ -191,6 +196,36 @@ func (s *Schedule) onDay(day time.Time, loc *time.Location) []Occurrence {
 		}
 	}
 	return out
+}
+
+// runsAfter yields the runs on one local date in order. It may leave out
+// some that are not after from. On most dates no clock change is near, so
+// each time has one instant, and the ones nobody asks for are never built.
+func (s *Schedule) runsAfter(from, day time.Time, loc *time.Location) iter.Seq[Occurrence] {
+	// resolve looks 36 hours to either side of a time.
+	start := day.Add(-36 * time.Hour).In(loc)
+	if _, change := start.ZoneBounds(); !change.IsZero() && change.Before(day.Add(60*time.Hour)) {
+		return slices.Values(s.runsOnDay(day, loc))
+	}
+	_, offset := start.Zone()
+	return func(yield func(Occurrence) bool) {
+		minutes, seconds := s.values(Minute), s.values(Second)
+		for _, h := range s.values(Hour) {
+			hour := day.Add(time.Duration(h) * time.Hour)
+			utc := hour.Add(-time.Duration(offset) * time.Second)
+			if !utc.Add(time.Hour).After(from) {
+				continue
+			}
+			for _, m := range minutes {
+				for _, sec := range seconds {
+					d := time.Duration(m)*time.Minute + time.Duration(sec)*time.Second
+					if !yield(Occurrence{Wall: hour.Add(d), Time: utc.Add(d).In(loc)}) {
+						return
+					}
+				}
+			}
+		}
+	}
 }
 
 // everyInstant reports whether a wall-clock time that happens twice runs
