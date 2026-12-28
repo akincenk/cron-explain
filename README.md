@@ -21,6 +21,8 @@ Next runs (America/Toronto):
 
 Warnings:
   [dst-repeat] On 2026-11-01 clocks in America/Toronto move back: 01:30:00 happens twice; this tool counts one run each, at the first one (EDT).
+
+Time zone data: 2026f (system)
 ```
 
 ## Who it is for
@@ -128,11 +130,13 @@ Next runs (America/Toronto):
 
 Warnings:
   [dst-skip] On 2026-03-08 clocks in America/Toronto move forward: 02:30:00 does not exist that day, so cronie runs the job right after the change, at 03:00 EDT.
+
+Time zone data: 2026f (system)
 ```
 
 These rules come from cronie's manual and, where it is vague, its source (`cron.c`, `entry.c`); they were not compared with a running daemon. `-dialect robfig` always lists runs as robfig/cron makes them: every job follows the clock.
 
-Time zone rules come from the system's time zone database, with Go's built-in copy as a fallback. Rules do change: British Columbia, for example, stays on UTC-7 all year from November 2026, so older databases give different answers for `America/Vancouver`.
+Time zone rules come from the system's tz database, with a built-in copy (from the Go distribution) as a fallback. The last line of the output, and `tz_database` in JSON, says which one was used and its version when the system records it. `-builtin-tz` always uses the built-in copy, so the same release gives the same answer on every computer. Rules do change: British Columbia, for example, stays on UTC-7 all year from November 2026, so older databases give different answers for `America/Vancouver`.
 
 ## Install and run
 
@@ -186,10 +190,11 @@ cron-explain -dialect quartz -n 1 -file examples/shop-triggers.quartz
 | --- | --- | --- |
 | `-tz` | this computer's zone | IANA time zone, such as `Europe/Berlin` |
 | `-n` | 5 | how many next runs to list (0 to 1000) |
+| `-builtin-tz` | off | use the built-in tz database instead of the system's |
 | `-prev` | 0 | how many previous runs to list, up to and including `-from` (0 to 1000); answers "should this have run last night?" |
 | `-from` | now | list runs after this time: RFC 3339 or `YYYY-MM-DD HH:MM` in the `-tz` zone |
 | `-12h` | off | write times like `9:30 AM` in descriptions and run lists; warnings and the times in JSON stay in 24-hour form |
-| `-json` | off | print JSON (`expression`, `description`, `time_zone`, `runs`, `warnings`, and `previous_runs` with `-prev`) |
+| `-json` | off | print JSON (`expression`, `description`, `time_zone`, `tz_database`, `runs`, `warnings`, and `previous_runs` with `-prev`) |
 | `-file` | none | check every job line of a crontab file (or every line of a list with `-dialect`), `-` for standard input |
 | `-system` | off | with `-file`: lines have a user column (`/etc/crontab`, `/etc/cron.d`) |
 | `-strict` | off | exit 3 when any warning is left after `-ignore` |

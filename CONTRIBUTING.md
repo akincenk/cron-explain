@@ -26,7 +26,7 @@ Layout:
 - `quartz.go`, `robfig.go`: the other dialects.
 - `next.go`: next run times and daylight saving handling.
 - `check.go`: warnings.
-- `cmd/cron-explain`: the command-line tool.
+- `cmd/cron-explain`: the command-line tool. `zones.go` says how to update its copy of the tz database.
 
 ## Tests
 
