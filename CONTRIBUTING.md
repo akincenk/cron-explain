@@ -22,6 +22,7 @@ Layout:
 
 - `parse.go`: fields, ranges, steps, names and macros.
 - `explain.go`: the English description.
+- `quartz.go`, `robfig.go`: the other dialects.
 - `next.go`: next run times and daylight saving handling.
 - `check.go`: warnings.
 - `cmd/cron-explain`: the command-line tool.

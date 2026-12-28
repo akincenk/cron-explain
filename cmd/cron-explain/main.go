@@ -27,12 +27,15 @@ shell does not expand "*". With -file, every job line of a crontab is
 checked; CRON_TZ lines in the file override -tz for the lines after them.
 With -dialect quartz, EXPRESSION is a Quartz Scheduler expression with 6
 fields (seconds first) or 7 with a year, such as '0 0 12 ? * MON-FRI'.
+With -dialect robfig, it is read like robfig/cron for Go and Kubernetes
+CronJob schedules do.
 
 Examples:
   cron-explain '*/15 9-17 * * 1-5'
   cron-explain -tz America/Toronto -n 3 '30 2 * * *'
   cron-explain -json '@weekly'
   cron-explain -dialect quartz '0 15 10 ? * 6#3'
+  cron-explain -dialect robfig '0 3 */2 * 1'
   cron-explain -n 1 -file mycrontab
   cron-explain -system -file /etc/cron.d/backup
   cron-explain -strict -ignore uneven-step -file mycrontab
@@ -59,7 +62,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 	system := fs.Bool("system", false, "with -file: lines have a user column after the schedule, as in /etc/crontab and /etc/cron.d")
 	strict := fs.Bool("strict", false, "exit 3 when any warning is left after -ignore (for CI checks)")
 	ignoreText := fs.String("ignore", "", "comma-separated warning codes to leave out, such as dst-skip,uneven-step")
-	dialectName := fs.String("dialect", "standard", `"standard" (Vixie cron, cronie) or "quartz" (Quartz Scheduler)`)
+	dialectName := fs.String("dialect", "standard", `"standard" (Vixie cron, cronie), "quartz" (Quartz Scheduler) or "robfig" (robfig/cron for Go, Kubernetes CronJob)`)
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -75,17 +78,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 		fs.Usage()
 		return 2
 	}
-	dialect := cronexplain.Standard
-	switch *dialectName {
-	case "standard":
-	case "quartz":
-		dialect = cronexplain.Quartz
-		if *file != "" {
-			fmt.Fprintln(stderr, "cron-explain: -dialect quartz reads one expression; -file is for crontab files")
-			return 2
-		}
-	default:
-		fmt.Fprintf(stderr, "cron-explain: -dialect: unknown dialect %q (known: standard, quartz)\n", *dialectName)
+	dialect, ok := dialects[*dialectName]
+	if !ok {
+		fmt.Fprintf(stderr, "cron-explain: -dialect: unknown dialect %q (known: standard, quartz, robfig)\n", *dialectName)
+		return 2
+	}
+	if dialect != cronexplain.Standard && *file != "" {
+		fmt.Fprintf(stderr, "cron-explain: -dialect %s reads one expression; -file is for crontab files\n", *dialectName)
 		return 2
 	}
 	if *system && *file == "" {
@@ -149,6 +148,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 		return 3
 	}
 	return 0
+}
+
+var dialects = map[string]cronexplain.Dialect{
+	"standard": cronexplain.Standard,
+	"quartz":   cronexplain.Quartz,
+	"robfig":   cronexplain.Robfig,
 }
 
 // warningCodes are the codes Check can return; -ignore refuses others so a
@@ -361,6 +366,8 @@ func printText(w io.Writer, title string, r report, s *cronexplain.Schedule, n i
 		fmt.Fprintf(w, "\nNext runs (%s):\n", r.TimeZone)
 		if s.Reboot() {
 			fmt.Fprintln(w, "  none: @reboot is not tied to a time")
+		} else if s.Every() > 0 {
+			fmt.Fprintln(w, "  none: @every counts from when the scheduler starts, not from a time of day")
 		} else if len(r.Runs) == 0 {
 			fmt.Fprintln(w, "  none in the next 30 years")
 		}

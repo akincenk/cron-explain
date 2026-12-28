@@ -16,6 +16,9 @@ func (s *Schedule) Explain() string {
 	if s.reboot {
 		return "Once, when the cron daemon starts (usually at boot)."
 	}
+	if s.every > 0 {
+		return "Every " + shortDuration(s.every) + ", counted from when the scheduler starts."
+	}
 	day, month := s.dayPhrase(), s.monthPhrase()
 	if d, m := s.values(DayOfMonth), s.values(Month); day != "" && len(d) == 1 && len(m) == 1 && s.isAll(DayOfWeek) {
 		day, month = fmt.Sprintf("on %s %d", monthName(m[0]), d[0]), "" // "on January 1"

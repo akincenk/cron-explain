@@ -288,3 +288,15 @@ func TestFileWithSeveralPaths(t *testing.T) {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 }
+
+func TestRobfigDialect(t *testing.T) {
+	code, out, _ := runCLI("-dialect", "robfig", "-tz", "UTC", "-n", "2", "0 3 */2 * 1")
+	// Saturday the 21st is an odd day, Monday the 23rd is both.
+	if code != 0 || !strings.Contains(out, "2026-11-21 03:00:00") || !strings.Contains(out, "2026-11-23 03:00:00") {
+		t.Errorf("exit %d, output:\n%s", code, out)
+	}
+	code, out, _ = runCLI("-dialect", "robfig", "@every 1h30m")
+	if code != 0 || !strings.Contains(out, "none: @every counts from when the scheduler starts") {
+		t.Errorf("exit %d, output:\n%s", code, out)
+	}
+}

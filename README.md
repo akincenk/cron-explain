@@ -50,11 +50,37 @@ People who write or review crontab lines, CI schedules and job scheduler setting
 - Month names `JAN`-`DEC` and weekday names `SUN`-`SAT`, any case. `0` and `7` both mean Sunday.
 - Macros `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight`, `@hourly`, `@reboot`.
 
-With `-dialect quartz`, Quartz Scheduler syntax; see [Quartz](#quartz) below.
+With `-dialect quartz`, Quartz Scheduler syntax; see [Quartz](#quartz) below. With `-dialect robfig`, the rules of robfig/cron and Kubernetes; see [robfig/cron and Kubernetes](#robfigcron-and-kubernetes).
 
 ### Day of month and day of week
 
 Like Vixie cron and cronie, a day field that starts with `*` (including `*/2`) counts as "not set". When both day fields are set, a day matches if either one matches. Otherwise both have to match.
+
+### Where dialects disagree
+
+| | `standard` (Vixie cron, cronie) | `robfig` (robfig/cron v3, Kubernetes) | `quartz` (Quartz 2.x) |
+| --- | --- | --- | --- |
+| Fields | 5 (6 with seconds in this tool) | 5 (6 with `cron.WithSeconds`; Kubernetes takes 5) | 6, or 7 with a year |
+| Weekday numbers | 0 to 7, 0 and 7 are Sunday | 0 to 6, 0 is Sunday | 1 to 7, 1 is Sunday |
+| `0 3 */2 * 1` | odd days that are Mondays | odd days, and every Monday | not accepted, one day field must be `?` |
+| `0 3 13 * 5` | the 13th, and every Friday | the 13th, and every Friday | not accepted |
+| `?` | not accepted | same as `*` | "no value", in one day field |
+| `L`, `W`, `#` | not accepted | not accepted | accepted |
+| `@daily` and similar | yes | yes, lower case only | no |
+| `@reboot` | yes | no | no |
+| `@every 1h30m` | no | yes | no |
+
+### robfig/cron and Kubernetes
+
+`-dialect robfig` (`ParseDialect(expr, cronexplain.Robfig)` in Go) reads expressions like [robfig/cron](https://github.com/robfig/cron) v3 for Go, the library behind Kubernetes CronJob schedules:
+
+- A day field counts as "not set" only when it contains a plain `*` (or `?`). `*/2` counts as set, so `0 3 */2 * 1` runs on odd days and also on every Monday.
+- `7` is not a weekday; use `0` or `SUN` for Sunday.
+- `@every` with a Go duration counts from the moment the scheduler starts, so there is no run list for it.
+- A `TZ=` or `CRON_TZ=` prefix is refused: use `-tz`. Kubernetes refuses the prefix too and has a `timeZone` field.
+- When clocks move back, robfig/cron runs a job in the repeated hour both times. The `dst-repeat` warning says so.
+
+Results were compared with robfig/cron v3.0.1 on 20,000 random expressions; [testdata/robfig](testdata/robfig) keeps 300 of them with its own answers. cron-explain is stricter in a few places where robfig/cron accepts something that does nothing useful, such as an empty list item (`1,,2`) or a step larger than the field (`*/90`).
 
 ### Quartz
 
@@ -135,7 +161,7 @@ The exit code is 1 when any line has an error; the other lines are still reporte
 | `-system` | off | with `-file`: lines have a user column (`/etc/crontab`, `/etc/cron.d`) |
 | `-strict` | off | exit 3 when any warning is left after `-ignore` |
 | `-ignore` | none | comma-separated warning codes to leave out, such as `dst-skip,uneven-step`; an unknown code is an error |
-| `-dialect` | `standard` | `standard` (Vixie cron, cronie) or `quartz` (Quartz Scheduler); `quartz` reads one expression, not `-file` |
+| `-dialect` | `standard` | `standard` (Vixie cron, cronie), `quartz` (Quartz Scheduler) or `robfig` (robfig/cron for Go, Kubernetes CronJob); `quartz` and `robfig` read one expression, not `-file` |
 
 Exit codes: 0 success, 1 invalid expression (or any invalid line with `-file`), 2 invalid flags or unreadable file, 3 warnings with `-strict` (only when nothing is invalid).
 

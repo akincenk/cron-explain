@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Field identifies one position of a cron expression.
@@ -67,6 +68,10 @@ const (
 	// an optional year last, "?" in one day field, L, W and #, and
 	// weekdays numbered 1 (Sunday) to 7 (Saturday).
 	Quartz
+	// Robfig is github.com/robfig/cron v3 for Go, which Kubernetes uses for
+	// CronJob schedules. "?" means "*", 7 is not a weekday, "*/n" counts as
+	// limiting a day field, and "@every <duration>" is a macro.
+	Robfig
 )
 
 // quartzDayNames numbers weekdays the Quartz way, 1 = Sunday.
@@ -77,6 +82,7 @@ var quartzDayNames = map[string]int{
 var (
 	quartzDowSpec = fieldSpec{"day of week", 1, 7, quartzDayNames}
 	yearSpec      = fieldSpec{"year", 1970, 2199, nil}
+	robfigDowSpec = fieldSpec{"day of week", 0, 6, dayNames}
 )
 
 // part is one comma-separated item of a field: a single value, a range,
@@ -95,6 +101,10 @@ type Schedule struct {
 	hasSeconds bool
 	parts      [6][]part
 	bits       [6]uint64
+
+	// Robfig only.
+	robfig bool
+	every  time.Duration // set for "@every <duration>"
 
 	// Quartz only.
 	quartz    bool
@@ -139,11 +149,14 @@ func Parse(expr string) (*Schedule, error) {
 }
 
 // ParseDialect reads expr in the given dialect. For Quartz see
-// parseQuartz; Standard is the same as Parse.
+// parseQuartz, for Robfig parseRobfig; Standard is the same as Parse.
 func ParseDialect(expr string, d Dialect) (*Schedule, error) {
 	s := &Schedule{expr: strings.TrimSpace(expr)}
-	if d == Quartz {
+	switch d {
+	case Quartz:
 		return s, s.parseQuartz(expr)
+	case Robfig:
+		return s, s.parseRobfig(expr)
 	}
 	text := s.expr
 	if strings.EqualFold(text, "@reboot") {
@@ -323,8 +336,12 @@ func (s *Schedule) has(f Field, v int) bool { return s.bits[f]&(1<<uint(v)) != 0
 // restricted reports whether a day field counts as limiting the days. When
 // both day fields do, cron runs on days matching either one (OR). Like
 // Vixie cron and cronie, a field that starts with "*" (including "*/2")
-// does not count as limiting.
+// does not count as limiting. In robfig/cron only a plain "*" anywhere in
+// the list does that, so "*/2" is limiting.
 func (s *Schedule) restricted(f Field) bool {
+	if s.robfig {
+		return !s.isAll(f)
+	}
 	return !s.parts[f][0].star
 }
 
