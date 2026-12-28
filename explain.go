@@ -95,15 +95,33 @@ func (p part) listed(f Field) bool {
 	if p.step == 1 {
 		return false
 	}
-	if p.star {
+	if p.whole(f) {
 		return (specs[f].max-specs[f].min+1)%p.step != 0
 	}
 	return (p.hi-p.lo)%p.step != 0
 }
 
+// whole reports whether the part spans its field, as "*/2" and "0-23/2" do.
+func (p part) whole(f Field) bool { return p.lo == specs[f].min && p.hi == specs[f].top() }
+
+// last is the highest value the part's steps reach.
+func (p part) last() int { return p.lo + (p.hi-p.lo)/p.step*p.step }
+
+// covers reports whether every value of a time field or the month matches.
+// Day fields need isAll: "1-31" selects every day but still counts as set.
+func (s *Schedule) covers(f Field) bool {
+	return len(s.values(f)) == specs[f].top()-specs[f].min+1
+}
+
+// oneValue reports whether exactly one value of f matches.
+func (s *Schedule) oneValue(f Field) bool { return len(s.values(f)) == 1 }
+
 func (s *Schedule) timePhrase() string {
-	if s.allSingle(Second) && s.allSingle(Minute) && s.allSingle(Hour) {
-		secs, mins, hours := s.values(Second), s.values(Minute), s.values(Hour)
+	// Several hour items, such as "9,12-14", read best as a list of times.
+	hourList := s.allSingle(Hour) || len(s.parts[Hour]) > 1 && !s.covers(Hour)
+	secs, mins, hours := s.values(Second), s.values(Minute), s.values(Hour)
+	onMinute := len(secs) == 1 && secs[0] == 0
+	if s.allSingle(Second) && s.allSingle(Minute) && hourList {
 		if len(secs)*len(mins)*len(hours) <= maxListedTimes {
 			showSec := len(secs) > 1 || secs[0] != 0
 			var times []string
@@ -118,8 +136,14 @@ func (s *Schedule) timePhrase() string {
 		}
 	}
 
+	if onMinute && len(mins) == 1 {
+		if text := s.everyHours(mins[0]); text != "" {
+			return text
+		}
+	}
+
 	fields := []Field{Minute, Hour}
-	if !(s.allSingle(Second) && len(s.values(Second)) == 1 && s.values(Second)[0] == 0) {
+	if !onMinute {
 		fields = []Field{Second, Minute, Hour}
 	}
 	text := ""
@@ -127,28 +151,59 @@ func (s *Schedule) timePhrase() string {
 	for i, f := range fields {
 		var phrase string
 		switch {
-		case s.isAll(f) && i == 0:
+		case s.covers(f) && i == 0:
 			phrase = "every " + specs[f].name
-		case s.isAll(f) && finerSingle:
+		case s.covers(f) && finerSingle:
 			text += " of every " + specs[f].name
 			finerSingle = false
 			continue
-		case s.isAll(f):
+		case s.covers(f):
 			continue
 		default:
-			phrase = s.fieldPhrase(f)
+			phrase = s.fieldPhrase(f, i > 0 && !s.oneValue(fields[i-1]))
 		}
 		if text != "" {
 			text += ", "
 		}
 		text += phrase
-		finerSingle = s.allSingle(f)
+		finerSingle = !s.covers(f)
+		for _, p := range s.parts[f] {
+			if p.whole(f) && !p.listed(f) {
+				finerSingle = false // "every 5 minutes" needs no "of every hour"
+			}
+		}
 	}
 	return text
 }
 
+// everyHours describes one run at the given minute of regularly spaced
+// hours: "every 2 hours from 09:30 through 17:30". It returns "" when the
+// hours are not one such range.
+func (s *Schedule) everyHours(minute int) string {
+	if s.covers(Hour) {
+		if minute == 0 {
+			return "every hour, on the hour"
+		}
+		return ""
+	}
+	if len(s.parts[Hour]) != 1 || s.parts[Hour][0].listed(Hour) {
+		return ""
+	}
+	p := s.parts[Hour][0]
+	text := "every hour"
+	if p.step > 1 {
+		text = fmt.Sprintf("every %d hours", p.step)
+	}
+	if p.whole(Hour) && minute == 0 {
+		return text + ", on the hour"
+	}
+	return text + " from " + s.clock(p.lo, minute, 0, false) + " through " + s.clock(p.last(), minute, 0, false)
+}
+
 // fieldPhrase describes a second, minute or hour field that is not "*".
-func (s *Schedule) fieldPhrase(f Field) string {
+// With during, the finer field has several values, so a step here selects
+// whole minutes or hours in which those happen, not single runs.
+func (s *Schedule) fieldPhrase(f Field, during bool) string {
 	unit := specs[f].name
 	var singles []string
 	var others []string
@@ -162,7 +217,11 @@ func (s *Schedule) fieldPhrase(f Field) string {
 					singles = append(singles, fmt.Sprint(v))
 				}
 			}
-		case p.star:
+		case during && p.step > 1 && f == Hour:
+			others = append(others, fmt.Sprintf("during every %s hour %s", ordinal(p.step), s.hourSpan(p.lo, p.last())))
+		case during && p.step > 1:
+			others = append(others, fmt.Sprintf("during every %s %s from %d through %d", ordinal(p.step), unit, p.lo, p.last()))
+		case p.whole(f):
 			others = append(others, fmt.Sprintf("every %d %ss", p.step, unit))
 		case f == Hour && p.step == 1:
 			others = append(others, s.hourSpan(p.lo, p.hi))
@@ -241,7 +300,7 @@ func (s *Schedule) domPhrase() string {
 		case p.single():
 			singles = append(singles, fmt.Sprint(p.lo))
 		case p.star:
-			others = append(others, fmt.Sprintf("every %s day of the month", ordinal(p.step)))
+			others = append(others, fmt.Sprintf("every %s day of the month from day 1", ordinal(p.step)))
 		case p.step == 1:
 			others = append(others, fmt.Sprintf("on days %d through %d of the month", p.lo, p.hi))
 		default:
@@ -258,7 +317,7 @@ func (s *Schedule) domPhrase() string {
 }
 
 func (s *Schedule) monthPhrase() string {
-	if s.isAll(Month) {
+	if s.covers(Month) {
 		return ""
 	}
 	return "in " + joinAnd(s.namedParts(Month, monthName))

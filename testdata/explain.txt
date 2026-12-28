@@ -1,0 +1,119 @@
+# Dialect, expression and description, separated by tabs. See TestExplainGolden.
+standard	* * * * *	Every minute.
+standard	*/5 * * * *	Every 5 minutes.
+standard	*/7 * * * *	At minutes 0, 7, 14, 21, 28, 35, 42, 49 and 56 of every hour.
+standard	0 * * * *	Every hour, on the hour.
+standard	15 * * * *	At minute 15 of every hour.
+standard	0,30 * * * *	At minutes 0 and 30 of every hour.
+standard	5-10 * * * *	Every minute from 5 through 10 of every hour.
+standard	0 */2 * * *	Every 2 hours, on the hour.
+standard	15 */2 * * *	Every 2 hours from 00:15 through 22:15.
+standard	0 */5 * * *	At 00:00, 05:00, 10:00, 15:00 and 20:00.
+standard	*/15 */2 * * *	Every 15 minutes, during every 2nd hour from 00:00 through 22:59.
+standard	* */2 * * *	Every minute, during every 2nd hour from 00:00 through 22:59.
+standard	0 9-17 * * *	Every hour from 09:00 through 17:00.
+standard	30 9-17 * * *	Every hour from 09:30 through 17:30.
+standard	0 9-17/2 * * *	Every 2 hours from 09:00 through 17:00.
+standard	0 8-20/5 * * *	At 08:00, 13:00 and 18:00.
+standard	*/15 9-17 * * 1-5	Every 15 minutes, from 09:00 through 17:59, on Monday through Friday.
+standard	* 9 * * *	Every minute, from 09:00 through 09:59.
+standard	* 9-17 * * *	Every minute, from 09:00 through 17:59.
+standard	*/10 9 * * *	Every 10 minutes, from 09:00 through 09:59.
+standard	*/10 9,17 * * *	Every 10 minutes, during hours 09 and 17.
+standard	0,30 9-17 * * *	At minutes 0 and 30, from 09:00 through 17:59.
+standard	5,10,15 1,2,3,4,5 * * *	At minutes 5, 10 and 15, during hours 01, 02, 03, 04 and 05.
+standard	0 9,12-14 * * *	At 09:00, 12:00, 13:00 and 14:00.
+standard	0 0 1-7 * 1	At 00:00, on days 1 through 7 of the month or on Monday (either one is enough).
+standard	0 0 1-7 * *	At 00:00, on days 1 through 7 of the month.
+standard	0 0 */1 * *	At 00:00.
+standard	0 0 */2 * *	At 00:00, every 2nd day of the month from day 1.
+standard	0 0 1-31/2 * *	At 00:00, every 2nd day from day 1 through 31 of the month.
+standard	0 0 10-20/3 * *	At 00:00, every 3rd day from day 10 through 20 of the month.
+standard	0 0 * */3 *	At 00:00, in January, April, July and October.
+standard	0 0 1 */3 *	At 00:00, on day 1 of the month, in January, April, July and October.
+standard	0 0 1 1,4,7,10 *	At 00:00, on day 1 of the month, in January, April, July and October.
+standard	0 0 * * 0,6	At 00:00, on Sunday and Saturday.
+standard	0 0 * * 6,0	At 00:00, on Saturday and Sunday.
+standard	0 0 * * 1,2,3,4,5	At 00:00, on Monday, Tuesday, Wednesday, Thursday and Friday.
+standard	0 0 * * 1-5	At 00:00, on Monday through Friday.
+standard	0 0 * * 5-7	At 00:00, on Friday through Sunday.
+standard	0 0 * * */2	At 00:00, on Sunday, Tuesday, Thursday and Saturday.
+standard	0 0 1 * *	At 00:00, on day 1 of the month.
+standard	0 0 1,15 * *	At 00:00, on days 1 and 15 of the month.
+standard	0 0 31 12 *	At 00:00, on December 31.
+standard	0 0 1 1 1	At 00:00, on day 1 of the month or on Monday (either one is enough), in January.
+standard	0 0 * 6-8 *	At 00:00, in June through August.
+standard	0 0 1 6 *	At 00:00, on June 1.
+standard	0 0 1-5 6 *	At 00:00, on days 1 through 5 of the month, in June.
+standard	0 0 1,15 6 *	At 00:00, on days 1 and 15 of the month, in June.
+standard	*/30 * * * * *	Every 30 seconds.
+standard	0 */5 * * * *	Every 5 minutes.
+standard	30 */5 * * * *	At second 30, every 5 minutes.
+standard	0 0 12 * * *	At 12:00.
+standard	15 30 9 * * *	At 09:30:15.
+standard	* * 9 * * *	Every second, from 09:00 through 09:59.
+standard	0 0 */2 * * *	Every 2 hours, on the hour.
+standard	0 0,1,2,3 9-17 * * *	At minutes 0, 1, 2 and 3, from 09:00 through 17:59.
+standard	0 0-23 * * *	Every hour, on the hour.
+standard	0-59 * * * *	Every minute.
+standard	0-59/15 * * * *	Every 15 minutes.
+standard	0 0-23/2 * * *	Every 2 hours, on the hour.
+standard	0 1-23/2 * * *	Every 2 hours from 01:00 through 23:00.
+standard	10/15 * * * *	At minutes 10, 25, 40 and 55 of every hour.
+standard	0 8/4 * * *	At 08:00, 12:00, 16:00 and 20:00.
+standard	@yearly	At 00:00, on January 1.
+standard	@monthly	At 00:00, on day 1 of the month.
+standard	@weekly	At 00:00, on Sunday.
+standard	@daily	At 00:00.
+standard	@hourly	Every hour, on the hour.
+standard	@reboot	Once, when the cron daemon starts (usually at boot).
+standard	0 0,12 * * *	At 00:00 and 12:00.
+standard	0 6,14,22 * * 1-6	At 06:00, 14:00 and 22:00, on Monday through Saturday.
+standard	45 23 * * 6	At 23:45, on Saturday.
+standard	0 9 * * 1	At 09:00, on Monday.
+standard	0 17 * * FRI	At 17:00, on Friday.
+standard	30 4 1,15 * 5	At 04:30, on days 1 and 15 of the month or on Friday (either one is enough).
+standard	0 22 * * 1-5	At 22:00, on Monday through Friday.
+standard	5 4 * * sun	At 04:05, on Sunday.
+standard	0 0,6,12,18 * * *	At 00:00, 06:00, 12:00 and 18:00.
+standard	0 */3 * * *	Every 3 hours, on the hour.
+standard	0 */4 * * 1-5	Every 4 hours, on the hour, on Monday through Friday.
+standard	0 */12 * * *	Every 12 hours, on the hour.
+standard	*/20 * * * *	Every 20 minutes.
+standard	*/30 8-18 * * *	Every 30 minutes, from 08:00 through 18:59.
+standard	2-59/10 * * * *	At minutes 2, 12, 22, 32, 42 and 52 of every hour.
+standard	0,15,30,45 * * * *	At minutes 0, 15, 30 and 45 of every hour.
+standard	*/5 0-6,22,23 * * *	Every 5 minutes, during hours 22 and 23 and from 00:00 through 06:59.
+standard	0 0 1 */2 *	At 00:00, on day 1 of the month, in January, March, May, July, September and November.
+standard	0 0 28-31 * *	At 00:00, on days 28 through 31 of the month.
+standard	0 0 */10 * *	At 00:00, every 10th day of the month from day 1.
+standard	0 0 15 * 1-5	At 00:00, on day 15 of the month or on Monday through Friday (either one is enough).
+standard	0 9-17 * * 1-5	Every hour from 09:00 through 17:00, on Monday through Friday.
+standard	0 8 * 9-12,1-5 1-5	At 08:00, on Monday through Friday, in September through December and January through May.
+standard	0 12 * JAN,JUL *	At 12:00, in January and July.
+standard	*/10 9-16 * * 1-5	Every 10 minutes, from 09:00 through 16:59, on Monday through Friday.
+standard	0 7 1-7 * *	At 07:00, on days 1 through 7 of the month.
+standard	0 0 * * *,1	At 00:00.
+standard	*,5 * * * *	Every minute.
+standard	0 0 29 2 *	At 00:00, on February 29.
+standard	10,40 */6 * * *	At minutes 10 and 40, during every 6th hour from 00:00 through 18:59.
+standard	59 23 31 12 *	At 23:59, on December 31.
+standard	0 1-5,8 * * *	At 01:00, 02:00, 03:00, 04:00, 05:00 and 08:00.
+standard	1 1-12,14-23 * * *	At minute 1, from 01:00 through 12:59 and from 14:00 through 23:59.
+quartz	0 0 12 ? * 2#1	At 12:00, on the first Monday of the month.
+quartz	0 0 12 ? 1/3 2#1	At 12:00, on the first Monday of the month, in January, April, July and October.
+quartz	0 0/5 14,18 * * ?	Every 5 minutes, during hours 14 and 18.
+quartz	0 0 12 1/5 * ?	At 12:00, every 5th day from day 1 through 31 of the month.
+quartz	0 15 10 L * ?	At 10:15, on the last day of the month.
+quartz	0 15 10 ? * 6L	At 10:15, on the last Friday of the month.
+quartz	0 0 9 LW * ?	At 09:00, on the last weekday (Monday to Friday) of the month.
+quartz	0 0 9 15W * ?	At 09:00, on the weekday nearest day 15 of the month (Monday to Friday, never in another month).
+quartz	0 0 12 L-3 * ?	At 12:00, on the 3rd day before the last day of the month.
+quartz	0 0 22-2 * * ?	At 00:00, 01:00, 02:00, 22:00 and 23:00.
+quartz	0 0 8-17 ? * MON-FRI	Every hour from 08:00 through 17:00, on Monday through Friday.
+quartz	0 0 0 1 1 ? 2027	At 00:00, on January 1, in 2027.
+quartz	0/20 * * * * ?	Every 20 seconds.
+robfig	0 3 */2 * 1	At 03:00, every 2nd day of the month from day 1 or on Monday (either one is enough).
+robfig	0 3 ? * 1	At 03:00, on Monday.
+robfig	@every 1h30m	Every 1h30m, counted from when the scheduler starts.
+robfig	@hourly	Every hour, on the hour.
