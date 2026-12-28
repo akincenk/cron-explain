@@ -175,8 +175,9 @@ The exit code is 1 when any line has an error; the other lines are still reporte
 | --- | --- | --- |
 | `-tz` | this computer's zone | IANA time zone, such as `Europe/Berlin` |
 | `-n` | 5 | how many next runs to list (0 to 1000) |
+| `-prev` | 0 | how many previous runs to list, up to and including `-from` (0 to 1000); answers "should this have run last night?" |
 | `-from` | now | list runs after this time: RFC 3339 or `YYYY-MM-DD HH:MM` in the `-tz` zone |
-| `-json` | off | print JSON (`expression`, `description`, `time_zone`, `runs`, `warnings`) |
+| `-json` | off | print JSON (`expression`, `description`, `time_zone`, `runs`, `warnings`, and `previous_runs` with `-prev`) |
 | `-file` | none | check every job line of a crontab file, `-` for standard input |
 | `-system` | off | with `-file`: lines have a user column (`/etc/crontab`, `/etc/cron.d`) |
 | `-strict` | off | exit 3 when any warning is left after `-ignore` |

@@ -206,3 +206,47 @@ func TestNextCronieLeavesLargeChanges(t *testing.T) {
 		t.Errorf("got %v", formatRuns(got))
 	}
 }
+
+func TestPrev(t *testing.T) {
+	tor := mustLoad(t, "America/Toronto")
+	from := time.Date(2026, 3, 9, 2, 30, 0, 0, tor)
+	tests := []struct {
+		expr string
+		want []string
+	}{
+		// The run at from itself counts, and the night the clocks changed
+		// shows up as skipped.
+		{"30 2 * * *", []string{"2026-03-07T02:30:00-05:00", "skip 2026-03-08 02:30:00", "2026-03-09T02:30:00-04:00"}},
+		{"31 2 * * 6", []string{"2026-02-28T02:31:00-05:00", "2026-03-07T02:31:00-05:00"}},
+		{"0 0 30 2 *", nil},
+	}
+	for _, tt := range tests {
+		if got := formatRuns(mustParse(t, tt.expr).Prev(from, tor, 2)); !slices.Equal(got, tt.want) {
+			t.Errorf("%s:\n got %v\nwant %v", tt.expr, got, tt.want)
+		}
+	}
+}
+
+// TestPrevMirrorsNext checks that Prev finds the runs Next lists.
+func TestPrevMirrorsNext(t *testing.T) {
+	tor := mustLoad(t, "America/Toronto")
+	for _, start := range []time.Time{time.Date(2026, 3, 7, 0, 0, 0, 0, tor), time.Date(2026, 10, 31, 0, 0, 0, 0, tor)} {
+		for _, dst := range []DST{DSTWallClock, DSTCronie, DSTEveryInstant} {
+			for _, expr := range []string{"*/20 * * * *", "30 1,2 * * *", "15 */2 * * *", "0 3 8 * 0"} {
+				s := mustParse(t, expr)
+				s.SetDST(dst)
+				next := s.Next(start, tor, 200)
+				runs := 0
+				for _, o := range next {
+					if o.Kind != Skipped {
+						runs++
+					}
+				}
+				prev := s.Prev(next[len(next)-1].Time, tor, runs)
+				if !slices.Equal(formatRuns(prev), formatRuns(next)) {
+					t.Errorf("%s from %s, DST rule %d: Prev and Next disagree", expr, start, dst)
+				}
+			}
+		}
+	}
+}

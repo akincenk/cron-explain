@@ -33,6 +33,7 @@ CronJob schedules do.
 Examples:
   cron-explain '*/15 9-17 * * 1-5'
   cron-explain -tz America/Toronto -n 3 '30 2 * * *'
+  cron-explain -prev 2 -n 1 '0 2 * * 1-5'
   cron-explain -json '@weekly'
   cron-explain -dialect quartz '0 15 10 ? * 6#3'
   cron-explain -dialect robfig '0 3 */2 * 1'
@@ -56,6 +57,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 	}
 	tzName := fs.String("tz", "", "IANA time zone for run times, such as Europe/Berlin (default: this computer's zone)")
 	n := fs.Int("n", 5, "how many next runs to list (0 to list none)")
+	prev := fs.Int("prev", 0, "how many previous runs to list, up to and including -from")
 	fromText := fs.String("from", "", `start listing after this time: RFC 3339 ("2026-03-08T00:00:00-08:00") or "2006-01-02 15:04" in the -tz zone (default: now)`)
 	asJSON := fs.Bool("json", false, "print JSON instead of text")
 	file := fs.String("file", "", `check every job line of this crontab file ("-" reads standard input)`)
@@ -112,9 +114,14 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 		}
 		ignore[c] = true
 	}
-	if *n < 0 || *n > 1000 {
-		fmt.Fprintln(stderr, "cron-explain: -n must be between 0 and 1000")
-		return 2
+	for _, f := range []struct {
+		name  string
+		value int
+	}{{"-n", *n}, {"-prev", *prev}} {
+		if f.value < 0 || f.value > 1000 {
+			fmt.Fprintf(stderr, "cron-explain: %s must be between 0 and 1000\n", f.name)
+			return 2
+		}
 	}
 	loc := time.Local
 	if *tzName != "" {
@@ -133,8 +140,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 		}
 	}
 
+	opt := options{loc: loc, from: from, n: *n, prev: *prev, asJSON: *asJSON, ignore: ignore, strict: *strict, cronie: cronie}
 	if *file != "" {
-		return runFile(*file, *system, stdin, stdout, stderr, loc, from, *n, *asJSON, ignore, *strict, cronie)
+		return runFile(*file, *system, stdin, stdout, stderr, opt)
 	}
 
 	// Joining lets an unquoted expression with no "*" still work: 0 9 1 1 1
@@ -150,8 +158,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 		}
 		s.SetDST(cronexplain.DSTCronie)
 	}
-	r := newReport(s, loc, from, *n, ignore)
-	if *asJSON {
+	r := newReport(s, opt)
+	if opt.asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(r); err != nil {
@@ -159,9 +167,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 			return 1
 		}
 	} else {
-		printText(stdout, r.Expression, *r, s, *n)
+		printText(stdout, r.Expression, *r, s, opt)
 	}
-	if *strict && len(r.Warnings) > 0 {
+	if opt.strict && len(r.Warnings) > 0 {
 		return 3
 	}
 	return 0
@@ -190,19 +198,33 @@ func sortedCodes() []string {
 	return out
 }
 
-func newReport(s *cronexplain.Schedule, loc *time.Location, from time.Time, n int, ignore map[string]bool) *report {
+// options are the flags that shape a report.
+type options struct {
+	loc     *time.Location
+	from    time.Time
+	n, prev int
+	asJSON  bool
+	ignore  map[string]bool
+	strict  bool
+	cronie  bool
+}
+
+func newReport(s *cronexplain.Schedule, opt options) *report {
 	r := &report{
 		Expression:  s.String(),
 		Description: s.Explain(),
-		TimeZone:    zoneName(loc),
+		TimeZone:    zoneName(opt.loc),
 		Runs:        []runEntry{},
 	}
-	for _, w := range s.Check(from, loc) {
-		if !ignore[w.Code] {
+	for _, w := range s.Check(opt.from, opt.loc) {
+		if !opt.ignore[w.Code] {
 			r.Warnings = append(r.Warnings, w)
 		}
 	}
-	for _, o := range s.Next(from, loc, n) {
+	for _, o := range s.Prev(opt.from, opt.loc, opt.prev) {
+		r.Previous = append(r.Previous, toRun(o))
+	}
+	for _, o := range s.Next(opt.from, opt.loc, opt.n) {
 		r.Runs = append(r.Runs, toRun(o))
 	}
 	if r.Warnings == nil {
@@ -222,7 +244,7 @@ type fileEntry struct {
 // runFile checks every job line of a crontab. It exits 1 when any line
 // has an error and still reports the other lines; with strict it exits 3
 // when there are warnings but no errors.
-func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer, loc *time.Location, from time.Time, n int, asJSON bool, ignore map[string]bool, strict, cronie bool) int {
+func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer, opt options) int {
 	in := stdin
 	if path != "-" {
 		f, err := os.Open(path)
@@ -238,7 +260,7 @@ func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer
 		fmt.Fprintf(stderr, "cron-explain: reading %s: %v\n", path, err)
 		return 2
 	}
-	zones := map[string]*time.Location{"": loc}
+	zones := map[string]*time.Location{"": opt.loc}
 	out := []fileEntry{}
 	code := 0
 	for i, e := range entries {
@@ -256,19 +278,21 @@ func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer
 		case z == nil:
 			fe.Error = fmt.Sprintf("line %d: unknown time zone %q in CRON_TZ", e.Line, e.TZ)
 		default:
-			if cronie && e.TZ == "" {
+			if opt.cronie && e.TZ == "" {
 				e.Schedule.SetDST(cronexplain.DSTCronie)
-			} else if cronie {
+			} else if opt.cronie {
 				// cronie catches up only on changes in its own zone.
 				e.Schedule.SetDST(cronexplain.DSTEveryInstant)
 			}
-			fe.report = newReport(e.Schedule, z, from, n, ignore)
+			lineOpt := opt
+			lineOpt.loc = z
+			fe.report = newReport(e.Schedule, lineOpt)
 		}
 		if fe.Error != "" {
 			code = 1
 		}
 		out = append(out, fe)
-		if asJSON {
+		if opt.asJSON {
 			continue
 		}
 		if i > 0 {
@@ -286,9 +310,9 @@ func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer
 			fmt.Fprintln(stdout, "Error: "+strings.TrimPrefix(fe.Error, fmt.Sprintf("line %d: ", e.Line)))
 			continue
 		}
-		printText(stdout, title, *fe.report, e.Schedule, n)
+		printText(stdout, title, *fe.report, e.Schedule, opt)
 	}
-	if asJSON {
+	if opt.asJSON {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(out); err != nil {
@@ -298,7 +322,7 @@ func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer
 	} else {
 		fmt.Fprintln(stdout, "\n"+summary(out))
 	}
-	if code == 0 && strict {
+	if code == 0 && opt.strict {
 		for _, e := range out {
 			if e.report != nil && len(e.Warnings) > 0 {
 				return 3
@@ -339,6 +363,7 @@ type report struct {
 	Expression  string                `json:"expression"`
 	Description string                `json:"description"`
 	TimeZone    string                `json:"time_zone"`
+	Previous    []runEntry            `json:"previous_runs,omitempty"`
 	Runs        []runEntry            `json:"runs"`
 	Warnings    []cronexplain.Warning `json:"warnings"`
 }
@@ -382,26 +407,33 @@ func summary(out []fileEntry) string {
 	return fmt.Sprintf("%d %s: %d with warnings, %d with errors.", len(out), lines, warned, failed)
 }
 
-func printText(w io.Writer, title string, r report, s *cronexplain.Schedule, n int) {
+func printText(w io.Writer, title string, r report, s *cronexplain.Schedule, opt options) {
 	fmt.Fprintln(w, title)
 	fmt.Fprintln(w, r.Description)
-	if n > 0 {
-		fmt.Fprintf(w, "\nNext runs (%s):\n", r.TimeZone)
-		if s.Reboot() {
-			fmt.Fprintln(w, "  none: @reboot is not tied to a time")
-		} else if s.Every() > 0 {
-			fmt.Fprintln(w, "  none: @every counts from when the scheduler starts, not from a time of day")
-		} else if len(r.Runs) == 0 {
-			fmt.Fprintln(w, "  none in the next 30 years")
-		}
-		for _, x := range r.Runs {
-			fmt.Fprintln(w, "  "+x.text)
-		}
+	if opt.prev > 0 {
+		printRuns(w, "Previous", "last", r.TimeZone, r.Previous, s)
+	}
+	if opt.n > 0 {
+		printRuns(w, "Next", "next", r.TimeZone, r.Runs, s)
 	}
 	if len(r.Warnings) > 0 {
 		fmt.Fprintln(w, "\nWarnings:")
 		for _, x := range r.Warnings {
 			fmt.Fprintf(w, "  [%s] %s\n", x.Code, x.Message)
 		}
+	}
+}
+
+func printRuns(w io.Writer, title, span, zone string, runs []runEntry, s *cronexplain.Schedule) {
+	fmt.Fprintf(w, "\n%s runs (%s):\n", title, zone)
+	if s.Reboot() {
+		fmt.Fprintln(w, "  none: @reboot is not tied to a time")
+	} else if s.Every() > 0 {
+		fmt.Fprintln(w, "  none: @every counts from when the scheduler starts, not from a time of day")
+	} else if len(runs) == 0 {
+		fmt.Fprintf(w, "  none in the %s 30 years\n", span)
+	}
+	for _, x := range runs {
+		fmt.Fprintln(w, "  "+x.text)
 	}
 }
