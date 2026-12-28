@@ -20,9 +20,9 @@ func (s *Schedule) Check(from time.Time, loc *time.Location) []Warning {
 	if s.untimed() {
 		return nil
 	}
-	if s.neverRuns(from) {
+	if len(s.Next(from, loc, 1)) == 0 {
 		if len(s.years) > 0 {
-			return []Warning{{"never-runs", fmt.Sprintf("This schedule never runs after %s: no later date matches every field.", from.In(loc).Format(time.DateOnly))}}
+			return []Warning{{"never-runs", fmt.Sprintf("This schedule has no run in the %d years after %s: no date in them matches every field.", searchYears, from.In(loc).Format("2006-01-02 15:04"))}}
 		}
 		return []Warning{{"never-runs", "This schedule never runs: no date matches every field (for example February 30, or day 31 in a month that has 30 days)."}}
 	}
@@ -57,16 +57,6 @@ func (s *Schedule) Check(from time.Time, loc *time.Location) []Warning {
 		w = append(w, s.shortMonthWarnings()...)
 	}
 	return append(w, s.dstWarnings(from, loc)...)
-}
-
-func (s *Schedule) neverRuns(from time.Time) bool {
-	day := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, time.UTC)
-	for end := day.AddDate(searchYears, 0, 0); day.Before(end); day = day.AddDate(0, 0, 1) {
-		if s.matchesDay(day) {
-			return false
-		}
-	}
-	return true
 }
 
 func (s *Schedule) shortMonthWarnings() []Warning {

@@ -20,7 +20,7 @@ func (s *Schedule) Explain() string {
 		return "Every " + shortDuration(s.every) + ", counted from when the scheduler starts."
 	}
 	day, month := s.dayPhrase(), s.monthPhrase()
-	if d, m := s.values(DayOfMonth), s.values(Month); day != "" && len(d) == 1 && len(m) == 1 && s.isAll(DayOfWeek) {
+	if d, m := s.values(DayOfMonth), s.values(Month); day != "" && len(d) == 1 && len(m) == 1 && s.isAll(DayOfWeek) && len(s.domRules) == 0 {
 		day, month = fmt.Sprintf("on %s %d", monthName(m[0]), d[0]), "" // "on January 1"
 	}
 	var out []string
@@ -89,7 +89,7 @@ func (s *Schedule) allSingle(f Field) bool {
 // single values, and steps that do not divide their range evenly ("*/7" in
 // the hour field runs at 00, 07, 14 and 21, so "every 7 hours" would be wrong).
 func (p part) listed(f Field) bool {
-	if p.single() {
+	if p.single() || p.last() == p.lo {
 		return true
 	}
 	if p.step == 1 {
@@ -331,6 +331,8 @@ func (s *Schedule) namedParts(f Field, name func(int) string) []string {
 		switch {
 		case p.single():
 			out = append(out, name(p.lo))
+		case f == DayOfWeek && p.step == 1 && p.hi-p.lo == 7: // "0-7"
+			out = append(out, "every day of the week")
 		case p.step == 1 && !p.star:
 			out = append(out, name(p.lo)+" through "+name(p.hi))
 		default:
