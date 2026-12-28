@@ -28,7 +28,7 @@ checked; CRON_TZ lines in the file override -tz for the lines after them.
 With -dialect quartz, EXPRESSION is a Quartz Scheduler expression with 6
 fields (seconds first) or 7 with a year, such as '0 0 12 ? * MON-FRI'.
 With -dialect robfig, it is read like robfig/cron for Go and Kubernetes
-CronJob schedules do.
+CronJob schedules do. With either one, -file reads one expression per line.
 
 Examples:
   cron-explain '*/15 9-17 * * 1-5'
@@ -38,6 +38,7 @@ Examples:
   cron-explain -dialect quartz '0 15 10 ? * 6#3'
   cron-explain -dialect robfig '0 3 */2 * 1'
   cron-explain -n 1 -file mycrontab
+  cron-explain -dialect quartz -strict -file triggers.txt
   cron-explain -system -file /etc/cron.d/backup
   cron-explain -strict -ignore uneven-step -file mycrontab
 
@@ -61,7 +62,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 	fromText := fs.String("from", "", `start listing after this time: RFC 3339 ("2026-03-08T00:00:00-08:00") or "2006-01-02 15:04" in the -tz zone (default: now)`)
 	clock12 := fs.Bool("12h", false, "write times like 9:30 AM in descriptions and run lists")
 	asJSON := fs.Bool("json", false, "print JSON instead of text")
-	file := fs.String("file", "", `check every job line of this crontab file ("-" reads standard input)`)
+	file := fs.String("file", "", `check every job line of this crontab file, or with -dialect quartz or robfig a file with one expression per line ("-" reads standard input)`)
 	system := fs.Bool("system", false, "with -file: lines have a user column after the schedule, as in /etc/crontab and /etc/cron.d")
 	strict := fs.Bool("strict", false, "exit 3 when any warning is left after -ignore (for CI checks)")
 	ignoreText := fs.String("ignore", "", "comma-separated warning codes to leave out, such as dst-skip,uneven-step")
@@ -87,10 +88,6 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 		fmt.Fprintf(stderr, "cron-explain: -dialect: unknown dialect %q (known: standard, quartz, robfig)\n", *dialectName)
 		return 2
 	}
-	if dialect != cronexplain.Standard && *file != "" {
-		fmt.Fprintf(stderr, "cron-explain: -dialect %s reads one expression; -file is for crontab files\n", *dialectName)
-		return 2
-	}
 	if *dst != "wall" && *dst != "cronie" {
 		fmt.Fprintf(stderr, "cron-explain: -dst: unknown value %q (known: wall, cronie)\n", *dst)
 		return 2
@@ -102,6 +99,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 	}
 	if *system && *file == "" {
 		fmt.Fprintln(stderr, "cron-explain: -system needs -file")
+		return 2
+	}
+	if *system && dialect != cronexplain.Standard {
+		fmt.Fprintf(stderr, "cron-explain: -system is for crontab files, not for -dialect %s\n", *dialectName)
 		return 2
 	}
 	ignore := map[string]bool{}
@@ -141,7 +142,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 		}
 	}
 
-	opt := options{loc: loc, from: from, n: *n, prev: *prev, asJSON: *asJSON, ignore: ignore, strict: *strict, cronie: cronie, clock12: *clock12}
+	opt := options{loc: loc, from: from, n: *n, prev: *prev, asJSON: *asJSON, ignore: ignore, strict: *strict, cronie: cronie, clock12: *clock12, dialect: dialect}
 	if *file != "" {
 		return runFile(*file, *system, stdin, stdout, stderr, opt)
 	}
@@ -209,6 +210,7 @@ type options struct {
 	strict  bool
 	cronie  bool
 	clock12 bool
+	dialect cronexplain.Dialect
 }
 
 func newReport(s *cronexplain.Schedule, opt options) *report {
@@ -246,7 +248,8 @@ type fileEntry struct {
 	Error string `json:"error,omitempty"`
 }
 
-// runFile checks every job line of a crontab. It exits 1 when any line
+// runFile checks every job line of a crontab, or every line of a list of
+// expressions in another dialect. It exits 1 when any line
 // has an error and still reports the other lines; with strict it exits 3
 // when there are warnings but no errors.
 func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer, opt options) int {
@@ -260,7 +263,15 @@ func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer
 		defer f.Close()
 		in = f
 	}
-	entries, err := cronexplain.ParseCrontab(in, system)
+	var entries []cronexplain.CrontabEntry
+	var err error
+	unit := "expression"
+	if opt.dialect == cronexplain.Standard {
+		unit = "job line"
+		entries, err = cronexplain.ParseCrontab(in, system)
+	} else {
+		entries, err = cronexplain.ParseList(in, opt.dialect)
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "cron-explain: reading %s: %v\n", path, err)
 		return 2
@@ -325,7 +336,7 @@ func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer
 			return 1
 		}
 	} else {
-		fmt.Fprintln(stdout, "\n"+summary(out))
+		fmt.Fprintln(stdout, "\n"+summary(out, unit))
 	}
 	if code == 0 && opt.strict {
 		for _, e := range out {
@@ -398,7 +409,7 @@ func toRun(o cronexplain.Occurrence, clock12 bool) runEntry {
 	return r
 }
 
-func summary(out []fileEntry) string {
+func summary(out []fileEntry, unit string) string {
 	warned, failed := 0, 0
 	for _, e := range out {
 		switch {
@@ -408,11 +419,10 @@ func summary(out []fileEntry) string {
 			warned++
 		}
 	}
-	lines := "job lines"
-	if len(out) == 1 {
-		lines = "job line"
+	if len(out) != 1 {
+		unit += "s"
 	}
-	return fmt.Sprintf("%d %s: %d with warnings, %d with errors.", len(out), lines, warned, failed)
+	return fmt.Sprintf("%d %s: %d with warnings, %d with errors.", len(out), unit, warned, failed)
 }
 
 func printText(w io.Writer, title string, r report, s *cronexplain.Schedule, opt options) {

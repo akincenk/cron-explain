@@ -270,7 +270,7 @@ func TestDialectErrors(t *testing.T) {
 		msg  string
 	}{
 		{[]string{"-dialect", "spring", "0 0 12 * * *"}, 2, `unknown dialect "spring"`},
-		{[]string{"-dialect", "quartz", "-file", "x"}, 2, "-file is for crontab files"},
+		{[]string{"-dialect", "quartz", "-system", "-file", "x"}, 2, "-system is for crontab files"},
 		{[]string{"0 0 12 ? * MON-FRI"}, 1, "-dialect quartz"},
 		{[]string{"-dialect", "quartz", "0 0 12 * * *"}, 1, `needs "?"`},
 	}
@@ -361,5 +361,31 @@ func TestTwelveHourClock(t *testing.T) {
 	_, out, _ = runCLI("-12h", "-tz", "America/Toronto", "-from", "2026-11-01 00:00", "-n", "1", "30 1 * * *")
 	if want := "2026-11-01 1:30:00 AM EDT (-04:00) runs once; this time happens again at 1:30:00 AM EST (-05:00)"; !strings.Contains(out, want) {
 		t.Errorf("output missing %q:\n%s", want, out)
+	}
+}
+
+func TestQuartzFile(t *testing.T) {
+	path := filepath.Join("..", "..", "examples", "shop-triggers.quartz")
+	code, out, _ := runCLI("-dialect", "quartz", "-tz", "UTC", "-n", "1", "-file", path)
+	for _, want := range []string{
+		"Line 3: 0 0 2 ? * MON-FRI\nAt 02:00, on Monday through Friday.",
+		"Line 5: 0 15 10 ? * 6#3\nAt 10:15, on the third Friday of the month.",
+		"[quartz-l-saturday]",
+		"Error: cron expression \"0 0 6 * * *\"",
+		"5 expressions: 1 with warnings, 1 with errors.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+	if code != 1 {
+		t.Errorf("exit %d, want 1 for a file with an invalid line", code)
+	}
+	list := filepath.Join(t.TempDir(), "triggers")
+	if err := os.WriteFile(list, []byte("0 0 12 ? * L\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := runCLI("-dialect", "quartz", "-tz", "UTC", "-strict", "-file", list); code != 3 {
+		t.Errorf("-strict with a warning: exit %d, want 3", code)
 	}
 }
