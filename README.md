@@ -79,6 +79,7 @@ Like Vixie cron and cronie, a day field that starts with `*` (including `*/2`) c
 - `@every` with a Go duration counts from the moment the scheduler starts, so there is no run list for it.
 - A `TZ=` or `CRON_TZ=` prefix is refused: use `-tz`. Kubernetes refuses the prefix too and has a `timeZone` field.
 - When clocks move back, a job in the repeated hour runs both times, and both are listed. A time that does not exist is skipped.
+- In zones that change clocks at midnight (such as Cairo) or by half an hour (Lord Howe Island), robfig/cron v3.0.1 can also miss a run later on the day of the change. cron-explain lists that run, because the expression describes it.
 
 Results were compared with robfig/cron v3.0.1 on 20,000 random expressions, 8,000 of them also across the clock changes in Toronto; [testdata/robfig](testdata/robfig) keeps 300 of them with its own answers. cron-explain is stricter in a few places where robfig/cron accepts something that does nothing useful, such as an empty list item (`1,,2`) or a step larger than the field (`*/90`).
 
@@ -113,7 +114,7 @@ Real schedulers differ here. `-dst cronie` lists the runs the way the [cronie](h
 
 - When neither the minute nor the hour field starts with `*`, as in `30 2 * * *`, a run time that does not exist is listed as `late`: cronie runs the job right after the change. A time that happens twice runs once, the first time.
 - When one of them starts with `*`, as in `*/30 2 * * *` or `@hourly`, the job follows the clock: no run in the skipped hour, and runs both times in the repeated one.
-- With `-file`, lines under a `CRON_TZ` always follow the clock. cronie catches up only on changes in the zone it runs in itself, which `-tz` stands for here.
+- With `-file`, this applies to lines before any `CRON_TZ`; `-tz` stands for the zone cronie itself runs in. cronie's source says that jobs with their own zone can be missed or run twice around a clock change, and advises against scheduling them then. cron-explain does not predict that: it lists those lines as with `-dst wall`.
 - Clock changes of three hours or more get no special treatment.
 
 ```console
@@ -129,7 +130,7 @@ Warnings:
   [dst-skip] On 2026-03-08 clocks in America/Toronto move forward: 02:30:00 does not exist that day, so cronie runs the job right after the change, at 03:00 EDT.
 ```
 
-These rules come from cronie's manual and, where it is vague, its source (`cron.c`, `entry.c`); they were not compared with a running daemon. `-dialect robfig` always lists what robfig/cron does: every job follows the clock.
+These rules come from cronie's manual and, where it is vague, its source (`cron.c`, `entry.c`); they were not compared with a running daemon. `-dialect robfig` always lists runs as robfig/cron makes them: every job follows the clock.
 
 Time zone rules come from the system's time zone database, with Go's built-in copy as a fallback. Rules do change: British Columbia, for example, stays on UTC-7 all year from November 2026, so older databases give different answers for `America/Vancouver`.
 

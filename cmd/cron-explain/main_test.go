@@ -319,13 +319,13 @@ func TestDSTCronie(t *testing.T) {
 
 func TestDSTCronieFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "crontab")
-	tab := "30 2 * * * own-zone\nCRON_TZ=America/New_York\n30 2 * * * other-zone\n"
+	tab := "30 2 * * * own-zone\nCRON_TZ=America/New_York\n30 2 * * * other-zone\nCRON_TZ=\n30 2 * * * reset\n"
 	if err := os.WriteFile(path, []byte(tab), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	code, out, _ := runCLI("-dst", "cronie", "-tz", "America/Toronto", "-from", "2026-03-07 12:00", "-n", "1", "-file", path)
 	own, other, _ := strings.Cut(out, "other-zone")
-	if code != 0 || !strings.Contains(own, "runs late") || !strings.Contains(other, "02:30:00 skipped") {
+	if code != 0 || !strings.Contains(own, "runs late") || strings.Count(other, "02:30:00 skipped") != 2 || strings.Contains(other, "runs late") {
 		t.Errorf("exit %d, output:\n%s", code, out)
 	}
 }
@@ -387,5 +387,15 @@ func TestQuartzFile(t *testing.T) {
 	}
 	if code, _, _ := runCLI("-dialect", "quartz", "-tz", "UTC", "-strict", "-file", list); code != 3 {
 		t.Errorf("-strict with a warning: exit %d, want 3", code)
+	}
+}
+
+func TestPreviousRunsJSONEmpty(t *testing.T) {
+	_, out, _ := runCLI("-json", "-tz", "UTC", "-prev", "2", "0 0 30 2 *")
+	if !strings.Contains(out, `"previous_runs": []`) {
+		t.Errorf("want an empty array, got:\n%s", out)
+	}
+	if _, out, _ = runCLI("-json", "-tz", "UTC", "@daily"); strings.Contains(out, "previous_runs") {
+		t.Errorf("previous_runs without -prev:\n%s", out)
 	}
 }

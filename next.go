@@ -47,11 +47,11 @@ const (
 	// DSTCronie follows cronie's cron.c. Jobs whose minute and hour fields
 	// both start with something other than "*" run right after a change that
 	// skips them, and once when their time happens twice. Other jobs follow
-	// DSTEveryInstant.
+	// DSTEveryInstant. This is for jobs without CRON_TZ: cronie's source
+	// says that jobs with it can be missed or run twice around a change.
 	DSTCronie
 	// DSTEveryInstant runs whenever the clock shows a matching time: twice
-	// for a repeated time, not at all for a skipped one. robfig/cron does
-	// this, and so does cronie for jobs with CRON_TZ.
+	// for a repeated time, not at all for a skipped one, as robfig/cron does.
 	DSTEveryInstant
 )
 
