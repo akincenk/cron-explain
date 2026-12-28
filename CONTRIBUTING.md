@@ -13,6 +13,7 @@ You need Go 1.26 or newer. There are no other dependencies.
 
 ```console
 go test -race ./...
+go test -fuzz FuzzParse -fuzztime 30s .   # after changing a parser
 go vet ./...
 gofmt -l .        # must print nothing
 go run ./cmd/cron-explain -tz UTC '*/15 * * * *'
