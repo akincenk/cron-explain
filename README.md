@@ -78,9 +78,9 @@ Like Vixie cron and cronie, a day field that starts with `*` (including `*/2`) c
 - `7` is not a weekday; use `0` or `SUN` for Sunday.
 - `@every` with a Go duration counts from the moment the scheduler starts, so there is no run list for it.
 - A `TZ=` or `CRON_TZ=` prefix is refused: use `-tz`. Kubernetes refuses the prefix too and has a `timeZone` field.
-- When clocks move back, robfig/cron runs a job in the repeated hour both times. The `dst-repeat` warning says so.
+- When clocks move back, a job in the repeated hour runs both times, and both are listed. A time that does not exist is skipped.
 
-Results were compared with robfig/cron v3.0.1 on 20,000 random expressions; [testdata/robfig](testdata/robfig) keeps 300 of them with its own answers. cron-explain is stricter in a few places where robfig/cron accepts something that does nothing useful, such as an empty list item (`1,,2`) or a step larger than the field (`*/90`).
+Results were compared with robfig/cron v3.0.1 on 20,000 random expressions, 8,000 of them also across the clock changes in Toronto; [testdata/robfig](testdata/robfig) keeps 300 of them with its own answers. cron-explain is stricter in a few places where robfig/cron accepts something that does nothing useful, such as an empty list item (`1,,2`) or a step larger than the field (`*/90`).
 
 ### Quartz
 
@@ -109,7 +109,27 @@ cron-explain works with wall-clock time in the chosen zone:
 - A run time that does not exist because clocks move forward is listed as `skipped` and is not counted as a run.
 - A run time that happens twice because clocks move back runs once, at the first instant. The output shows both instants.
 
-Real cron daemons differ here. cronie's manual says that for jobs at a specific time, or with a granularity greater than one hour, it runs jobs from a skipped interval right away and avoids running a job twice in a repeated one, while jobs that run more often are scheduled normally. cron-explain shows the plain wall-clock answer and warns you about the affected days; matching a specific daemon is on the roadmap.
+Real schedulers differ here. `-dst cronie` lists the runs the way the [cronie](https://github.com/cronie-crond/cronie) daemon (the default on Fedora and RHEL) makes them:
+
+- When neither the minute nor the hour field starts with `*`, as in `30 2 * * *`, a run time that does not exist is listed as `late`: cronie runs the job right after the change. A time that happens twice runs once, the first time.
+- When one of them starts with `*`, as in `*/30 2 * * *` or `@hourly`, the job follows the clock: no run in the skipped hour, and runs both times in the repeated one.
+- With `-file`, lines under a `CRON_TZ` always follow the clock. cronie catches up only on changes in the zone it runs in itself, which `-tz` stands for here.
+- Clock changes of three hours or more get no special treatment.
+
+```console
+$ cron-explain -dst cronie -tz America/Toronto -from '2026-03-07 12:00' -n 2 '30 2 * * *'
+30 2 * * *
+At 02:30.
+
+Next runs (America/Toronto):
+  2026-03-08 03:00:00 EDT (-04:00) runs late: 02:30:00 does not exist that day, so it runs right after clocks move forward
+  2026-03-09 02:30:00 EDT (-04:00) Mon
+
+Warnings:
+  [dst-skip] On 2026-03-08 clocks in America/Toronto move forward: 02:30:00 does not exist that day, so cronie runs the job right after the change, at 03:00 EDT.
+```
+
+These rules come from cronie's manual and, where it is vague, its source (`cron.c`, `entry.c`); they were not compared with a running daemon. `-dialect robfig` always lists what robfig/cron does: every job follows the clock.
 
 Time zone rules come from the system's time zone database, with Go's built-in copy as a fallback. Rules do change: British Columbia, for example, stays on UTC-7 all year from November 2026, so older databases give different answers for `America/Vancouver`.
 
@@ -161,6 +181,7 @@ The exit code is 1 when any line has an error; the other lines are still reporte
 | `-system` | off | with `-file`: lines have a user column (`/etc/crontab`, `/etc/cron.d`) |
 | `-strict` | off | exit 3 when any warning is left after `-ignore` |
 | `-ignore` | none | comma-separated warning codes to leave out, such as `dst-skip,uneven-step`; an unknown code is an error |
+| `-dst` | `wall` | `wall` (each clock time runs once, a missing one not at all) or `cronie` (as the cronie daemon does); see [Daylight saving time](#daylight-saving-time) |
 | `-dialect` | `standard` | `standard` (Vixie cron, cronie), `quartz` (Quartz Scheduler) or `robfig` (robfig/cron for Go, Kubernetes CronJob); `quartz` and `robfig` read one expression, not `-file` |
 
 Exit codes: 0 success, 1 invalid expression (or any invalid line with `-file`), 2 invalid flags or unreadable file, 3 warnings with `-strict` (only when nothing is invalid).

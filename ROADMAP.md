@@ -10,7 +10,7 @@ Planned work, about 30 hours in total. Each item has a GitHub issue with the `ro
 
 ## Output
 
-4. **Match a daemon's daylight saving behaviour** (4 h). `-dst cronie` lists runs the way cronie actually runs them: jobs from a skipped interval right after the change, no second run in a repeated interval for fixed-time jobs, normal scheduling for jobs that run more often than hourly. Tests per rule from cronie's manual.
+4. **Match a daemon's daylight saving behaviour** (4 h). `-dst cronie` lists runs the way cronie actually runs them: jobs from a skipped interval right after the change, no second run in a repeated interval for fixed-time jobs, normal scheduling for jobs that run more often than hourly. Tests per rule from cronie's manual. **Done:** the rules follow cronie's `cron.c`, where a `*` at the start of the minute or hour field decides; `-dialect robfig` lists both runs in a repeated hour.
 5. **List the values of uneven steps in the description** (1 h). `0 */7 * * *` reads "every 7 hours" today, which is wrong after 21:00; say "at minute 0 past hours 00, 07, 14 and 21". **Done:** uneven steps (also ranges like `8-20/5`) are spelled out value by value, so `0 */7 * * *` reads "At 00:00, 07:00, 14:00 and 21:00."; even steps keep the short form.
 6. **12-hour clock** (1 h). `-12h` prints "9:30 AM" style times in descriptions and run lists.
 7. **Previous runs** (2 h). `-prev N` lists the last N runs before `-from`, to answer "should this have run last night?".

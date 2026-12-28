@@ -10,7 +10,7 @@ import (
 // five fields (cron.ParseStandard, also used by Kubernetes) or six with
 // seconds in front (cron.WithSeconds). The rules follow its parser.go.
 func (s *Schedule) parseRobfig(expr string) error {
-	s.robfig = true
+	s.robfig, s.dst = true, DSTEveryInstant
 	fail := func(f string, format string, args ...any) error {
 		return &ParseError{Expr: expr, Field: f, Msg: fmt.Sprintf(format, args...)}
 	}

@@ -2,6 +2,7 @@ package cronexplain
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -17,6 +18,9 @@ const (
 	// Skipped: clocks were set forward over this wall-clock time, so it does
 	// not exist that day and the schedule does not run.
 	Skipped
+	// Late: the wall-clock time does not exist that day, and the daemon runs
+	// the job right after the clock change instead (see DSTCronie).
+	Late
 )
 
 func (k Kind) String() string {
@@ -25,9 +29,38 @@ func (k Kind) String() string {
 		return "repeated"
 	case Skipped:
 		return "skipped"
+	case Late:
+		return "late"
 	}
 	return "normal"
 }
+
+// DST is what a scheduler does with run times that a clock change skips or
+// repeats.
+type DST int
+
+const (
+	// DSTWallClock runs each wall-clock time once: not at all when it does
+	// not exist, and at the first instant when it happens twice.
+	DSTWallClock DST = iota
+	// DSTCronie follows cronie's cron.c. Jobs whose minute and hour fields
+	// both start with something other than "*" run right after a change that
+	// skips them, and once when their time happens twice. Other jobs follow
+	// DSTEveryInstant.
+	DSTCronie
+	// DSTEveryInstant runs whenever the clock shows a matching time: twice
+	// for a repeated time, not at all for a skipped one. robfig/cron does
+	// this, and so does cronie for jobs with CRON_TZ.
+	DSTEveryInstant
+)
+
+// SetDST chooses how Next and Check treat clock changes. The default is
+// DSTEveryInstant for the Robfig dialect and DSTWallClock for the others.
+func (s *Schedule) SetDST(d DST) { s.dst = d }
+
+// cronieMaxGap is the clock change from which cronie stops catching up and
+// just goes on with the new time.
+const cronieMaxGap = 3 * time.Hour
 
 // Occurrence is one matching wall-clock time.
 type Occurrence struct {
@@ -64,7 +97,7 @@ func (s *Schedule) Next(from time.Time, loc *time.Location, n int) []Occurrence 
 		if !s.matchesDay(day) {
 			continue
 		}
-		for _, o := range s.onDay(day, loc) {
+		for _, o := range s.runsOnDay(day, loc) {
 			if !o.Wall.After(fromWall) && o.Kind == Skipped {
 				continue
 			}
@@ -126,6 +159,60 @@ func (s *Schedule) onDay(day time.Time, loc *time.Location) []Occurrence {
 	return out
 }
 
+// everyInstant reports whether a wall-clock time that happens twice runs
+// twice.
+func (s *Schedule) everyInstant() bool {
+	starred := s.parts[Minute][0].star || s.parts[Hour][0].star
+	return s.dst == DSTEveryInstant || s.dst == DSTCronie && starred
+}
+
+// runsOnDay is onDay with the schedule's DST rule applied, in the order the
+// runs happen.
+// shortcut: orders runs within one date; a zone that sets clocks back across midnight needs a sort over both dates.
+func (s *Schedule) runsOnDay(day time.Time, loc *time.Location) []Occurrence {
+	all := s.onDay(day, loc)
+	if s.dst == DSTWallClock {
+		return all
+	}
+	var out []Occurrence
+	for _, o := range all {
+		switch {
+		case o.Kind == Repeated && s.everyInstant():
+			out = append(out, Occurrence{Wall: o.Wall, Time: o.Time}, Occurrence{Wall: o.Wall, Time: o.Second})
+		case o.Kind == Skipped && !s.everyInstant():
+			if change, gap := clockChange(o.Wall, loc); gap < cronieMaxGap {
+				o.Kind, o.Time = Late, change
+			}
+			out = append(out, o)
+		default:
+			out = append(out, o)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b Occurrence) int {
+		return a.instant(loc).Compare(b.instant(loc))
+	})
+	return out
+}
+
+// instant is when the occurrence runs, or the clock change that skips it.
+func (o Occurrence) instant(loc *time.Location) time.Time {
+	if o.Kind == Skipped {
+		change, _ := clockChange(o.Wall, loc)
+		return change
+	}
+	return o.Time
+}
+
+// clockChange returns the instant clocks move forward over the missing
+// time wall, and by how much.
+func clockChange(wall time.Time, loc *time.Location) (time.Time, time.Duration) {
+	_, before := wall.Add(-36 * time.Hour).In(loc).Zone()
+	after := wall.Add(-time.Duration(before) * time.Second).In(loc)
+	_, offset := after.Zone()
+	change, _ := after.ZoneBounds()
+	return change, time.Duration(offset-before) * time.Second
+}
+
 // resolve maps a wall-clock time to the instants that show it in loc. Go's
 // time.Date picks one instant for missing or doubled times without saying
 // so, so this tries the zone offsets in force a day and a half on either
@@ -172,6 +259,9 @@ func (o Occurrence) Describe() string {
 	switch o.Kind {
 	case Skipped:
 		return fmt.Sprintf("%s skipped: clocks move forward over this time", o.Wall.Format(time.DateTime))
+	case Late:
+		return fmt.Sprintf("%s runs late: %s does not exist that day, so it runs right after clocks move forward",
+			o.Time.Format("2006-01-02 15:04:05 MST (-07:00)"), o.Wall.Format(time.TimeOnly))
 	case Repeated:
 		return fmt.Sprintf("%s runs once; this time happens again at %s when clocks move back",
 			o.Time.Format("2006-01-02 15:04:05 MST (-07:00)"), o.Second.Format("15:04:05 MST (-07:00)"))

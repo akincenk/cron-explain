@@ -17,7 +17,12 @@ func TestRobfigMatchesRobfigLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	from := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	tor := mustLoad(t, "America/Toronto")
+	starts := []time.Time{ // as in gen.go
+		time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 3, 8, 0, 0, 0, 0, tor),
+		time.Date(2026, 11, 1, 0, 0, 0, 0, tor),
+	}
 	sc := bufio.NewScanner(f)
 	checked := 0
 	for sc.Scan() {
@@ -34,16 +39,21 @@ func TestRobfigMatchesRobfigLibrary(t *testing.T) {
 		if err != nil {
 			continue
 		}
-		var got []string
-		for _, o := range s.Next(from, time.UTC, 5) {
-			// robfig/cron gives up after five years.
-			if n := len(strings.Fields(want)); len(got) == n && n < 5 && o.Time.Year() > 2031 {
-				break
+		for i, want := range strings.Split(want, "\t") {
+			var got []string
+			for _, o := range s.Next(starts[i], starts[i].Location(), 5) {
+				if o.Kind == Skipped {
+					continue
+				}
+				// robfig/cron gives up after five years.
+				if n := len(strings.Fields(want)); len(got) == n && n < 5 && o.Time.Year() > starts[i].Year()+4 {
+					break
+				}
+				got = append(got, strconv.FormatInt(o.Time.Unix(), 10))
 			}
-			got = append(got, strconv.FormatInt(o.Time.Unix(), 10))
-		}
-		if strings.Join(got, " ") != want {
-			t.Errorf("%q:\n got %v\nwant %v", expr, got, want)
+			if strings.Join(got, " ") != want {
+				t.Errorf("%q from %s:\n got %v\nwant %v", expr, starts[i], got, want)
+			}
 		}
 		checked++
 	}
@@ -115,7 +125,7 @@ func TestRobfigWarnings(t *testing.T) {
 		if got := codes(w); got != tt.want {
 			t.Errorf("Check(%q) = %q, want %q", tt.expr, got, tt.want)
 		}
-		if tt.want == "dst-repeat" && !strings.Contains(w[0].Message, "robfig/cron runs both times") {
+		if tt.want == "dst-repeat" && !strings.Contains(w[0].Message, "the job runs both times") {
 			t.Errorf("message = %q", w[0].Message)
 		}
 	}
