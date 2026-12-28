@@ -59,6 +59,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 	n := fs.Int("n", 5, "how many next runs to list (0 to list none)")
 	prev := fs.Int("prev", 0, "how many previous runs to list, up to and including -from")
 	fromText := fs.String("from", "", `start listing after this time: RFC 3339 ("2026-03-08T00:00:00-08:00") or "2006-01-02 15:04" in the -tz zone (default: now)`)
+	clock12 := fs.Bool("12h", false, "write times like 9:30 AM in descriptions and run lists")
 	asJSON := fs.Bool("json", false, "print JSON instead of text")
 	file := fs.String("file", "", `check every job line of this crontab file ("-" reads standard input)`)
 	system := fs.Bool("system", false, "with -file: lines have a user column after the schedule, as in /etc/crontab and /etc/cron.d")
@@ -140,7 +141,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 		}
 	}
 
-	opt := options{loc: loc, from: from, n: *n, prev: *prev, asJSON: *asJSON, ignore: ignore, strict: *strict, cronie: cronie}
+	opt := options{loc: loc, from: from, n: *n, prev: *prev, asJSON: *asJSON, ignore: ignore, strict: *strict, cronie: cronie, clock12: *clock12}
 	if *file != "" {
 		return runFile(*file, *system, stdin, stdout, stderr, opt)
 	}
@@ -207,6 +208,7 @@ type options struct {
 	ignore  map[string]bool
 	strict  bool
 	cronie  bool
+	clock12 bool
 }
 
 func newReport(s *cronexplain.Schedule, opt options) *report {
@@ -216,16 +218,19 @@ func newReport(s *cronexplain.Schedule, opt options) *report {
 		TimeZone:    zoneName(opt.loc),
 		Runs:        []runEntry{},
 	}
+	if opt.clock12 {
+		r.Description = s.Explain12()
+	}
 	for _, w := range s.Check(opt.from, opt.loc) {
 		if !opt.ignore[w.Code] {
 			r.Warnings = append(r.Warnings, w)
 		}
 	}
 	for _, o := range s.Prev(opt.from, opt.loc, opt.prev) {
-		r.Previous = append(r.Previous, toRun(o))
+		r.Previous = append(r.Previous, toRun(o, opt.clock12))
 	}
 	for _, o := range s.Next(opt.from, opt.loc, opt.n) {
-		r.Runs = append(r.Runs, toRun(o))
+		r.Runs = append(r.Runs, toRun(o, opt.clock12))
 	}
 	if r.Warnings == nil {
 		r.Warnings = []cronexplain.Warning{}
@@ -379,8 +384,11 @@ type runEntry struct {
 	text      string
 }
 
-func toRun(o cronexplain.Occurrence) runEntry {
+func toRun(o cronexplain.Occurrence, clock12 bool) runEntry {
 	r := runEntry{Kind: o.Kind.String(), Wall: o.Wall.Format("2006-01-02T15:04:05"), text: o.Describe()}
+	if clock12 {
+		r.text = o.Describe12()
+	}
 	if o.Kind != cronexplain.Skipped {
 		r.Time = o.Time.Format(time.RFC3339)
 	}

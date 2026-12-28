@@ -289,16 +289,22 @@ func wallOf(t time.Time) time.Time {
 
 // Describe returns a one-line description of the occurrence, such as
 // "2026-03-08 02:30:00 skipped: clocks move forward over this time".
-func (o Occurrence) Describe() string {
-	switch o.Kind {
+func (o Occurrence) Describe() string { return o.describe("15:04:05") }
+
+// Describe12 is Describe with a 12-hour clock: "2026-03-09 2:30:00 AM".
+func (o Occurrence) Describe12() string { return o.describe("3:04:05 PM") }
+
+func (o Occurrence) describe(clock string) string {
+	switch at := time.DateOnly + " " + clock + " MST (-07:00)"; o.Kind {
 	case Skipped:
-		return fmt.Sprintf("%s skipped: clocks move forward over this time", o.Wall.Format(time.DateTime))
+		return fmt.Sprintf("%s skipped: clocks move forward over this time", o.Wall.Format(time.DateOnly+" "+clock))
 	case Late:
 		return fmt.Sprintf("%s runs late: %s does not exist that day, so it runs right after clocks move forward",
-			o.Time.Format("2006-01-02 15:04:05 MST (-07:00)"), o.Wall.Format(time.TimeOnly))
+			o.Time.Format(at), o.Wall.Format(clock))
 	case Repeated:
 		return fmt.Sprintf("%s runs once; this time happens again at %s when clocks move back",
-			o.Time.Format("2006-01-02 15:04:05 MST (-07:00)"), o.Second.Format("15:04:05 MST (-07:00)"))
+			o.Time.Format(at), o.Second.Format(clock+" MST (-07:00)"))
+	default:
+		return o.Time.Format(at + " Mon")
 	}
-	return o.Time.Format("2006-01-02 15:04:05 MST (-07:00) Mon")
 }

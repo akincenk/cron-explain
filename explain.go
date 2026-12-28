@@ -33,6 +33,40 @@ func (s *Schedule) Explain() string {
 	return strings.ToUpper(text[:1]) + text[1:] + "."
 }
 
+// Explain12 is Explain with a 12-hour clock: "At 9:30 AM."
+func (s *Schedule) Explain12() string {
+	c := *s
+	c.clock12 = true
+	return c.Explain()
+}
+
+// clock formats a time of day, "09:30" or "9:30 AM".
+func (s *Schedule) clock(h, m, sec int, showSec bool) string {
+	layout := "15:04"
+	switch {
+	case s.clock12 && showSec:
+		layout = "3:04:05 PM"
+	case s.clock12:
+		layout = "3:04 PM"
+	case showSec:
+		layout = time.TimeOnly
+	}
+	return time.Date(2000, 1, 1, h, m, sec, 0, time.UTC).Format(layout)
+}
+
+// hour names a whole hour, "09" or "9 AM".
+func (s *Schedule) hour(h int) string {
+	if s.clock12 {
+		return time.Date(2000, 1, 1, h, 0, 0, 0, time.UTC).Format("3 PM")
+	}
+	return fmt.Sprintf("%02d", h)
+}
+
+// hourSpan is the time from the start of hour lo to the end of hour hi.
+func (s *Schedule) hourSpan(lo, hi int) string {
+	return "from " + s.clock(lo, 0, 0, false) + " through " + s.clock(hi, 59, 0, false)
+}
+
 func (s *Schedule) isAll(f Field) bool {
 	for _, p := range s.parts[f] {
 		if p.star && p.step == 1 {
@@ -76,11 +110,7 @@ func (s *Schedule) timePhrase() string {
 			for _, h := range hours {
 				for _, m := range mins {
 					for _, sec := range secs {
-						t := fmt.Sprintf("%02d:%02d", h, m)
-						if showSec {
-							t += fmt.Sprintf(":%02d", sec)
-						}
-						times = append(times, t)
+						times = append(times, s.clock(h, m, sec, showSec))
 					}
 				}
 			}
@@ -127,7 +157,7 @@ func (s *Schedule) fieldPhrase(f Field) string {
 		case p.listed(f):
 			for v := p.lo; v <= p.hi; v += p.step {
 				if f == Hour {
-					singles = append(singles, fmt.Sprintf("%02d", v))
+					singles = append(singles, s.hour(v))
 				} else {
 					singles = append(singles, fmt.Sprint(v))
 				}
@@ -135,9 +165,9 @@ func (s *Schedule) fieldPhrase(f Field) string {
 		case p.star:
 			others = append(others, fmt.Sprintf("every %d %ss", p.step, unit))
 		case f == Hour && p.step == 1:
-			others = append(others, fmt.Sprintf("from %02d:00 through %02d:59", p.lo, p.hi))
+			others = append(others, s.hourSpan(p.lo, p.hi))
 		case f == Hour:
-			others = append(others, fmt.Sprintf("every %d hours from %02d:00 through %02d:59", p.step, p.lo, p.hi))
+			others = append(others, fmt.Sprintf("every %d hours %s", p.step, s.hourSpan(p.lo, p.hi)))
 		case p.step == 1:
 			others = append(others, fmt.Sprintf("every %s from %d through %d", unit, p.lo, p.hi))
 		default:
@@ -146,7 +176,8 @@ func (s *Schedule) fieldPhrase(f Field) string {
 	}
 	var all []string
 	if f == Hour && len(singles) == 1 && len(others) == 0 {
-		return fmt.Sprintf("from %s:00 through %s:59", singles[0], singles[0])
+		h := s.values(Hour)[0]
+		return s.hourSpan(h, h)
 	}
 	if len(singles) > 0 {
 		lead := "at " + unit

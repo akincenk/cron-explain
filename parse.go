@@ -100,6 +100,7 @@ type Schedule struct {
 	reboot     bool
 	hasSeconds bool
 	dst        DST
+	clock12    bool // Explain writes "9:30 AM"; set only by Explain12
 	parts      [6][]part
 	bits       [6]uint64
 
