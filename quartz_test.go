@@ -119,7 +119,7 @@ func TestQuartzExplain(t *testing.T) {
 		{"0 0 18 ? * 6L", "At 18:00, on the last Friday of the month."},
 		{"0 15 10 ? * FRI#3", "At 10:15, on the third Friday of the month."},
 		{"0 0 12 ? * L", "At 12:00, on Saturday."},
-		{"0 0 22-2 ? * FRI-MON", "At minute 0, from 22:00 through 23:59 and from 00:00 through 02:59, on Friday through Saturday and Sunday through Monday."},
+		{"0 0 22-2 ? * FRI-MON", "At 00:00, 01:00, 02:00, 22:00 and 23:00, on Friday through Saturday and Sunday through Monday."},
 		{"0 0 0 1 1 ? 2027", "At 00:00, on January 1, in 2027."},
 		{"0 0 12 ? * * 2027-2029,2031", "At 12:00, in 2027 through 2029 and 2031."},
 		{"0 0 12 ? * * 2028/4", "At 12:00, every 4 years from 2028 through 2199."},

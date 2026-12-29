@@ -85,7 +85,7 @@ func TestRobfigErrors(t *testing.T) {
 
 func TestRobfigExplain(t *testing.T) {
 	tests := []struct{ expr, want string }{
-		{"0 3 */2 * 1", "At 03:00, every 2nd day of the month or on Monday (either one is enough)."},
+		{"0 3 */2 * 1", "At 03:00, every 2nd day of the month from day 1 or on Monday (either one is enough)."},
 		{"0 3 ? * 1", "At 03:00, on Monday."},
 		{"0 3 5,* * 1", "At 03:00, on Monday."},
 		{"@daily", "At 00:00."},
