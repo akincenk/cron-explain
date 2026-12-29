@@ -399,3 +399,10 @@ func TestPreviousRunsJSONEmpty(t *testing.T) {
 		t.Errorf("previous_runs without -prev:\n%s", out)
 	}
 }
+
+func TestZoneNameEmptyTZ(t *testing.T) {
+	t.Setenv("TZ", "")
+	if got := zoneName(time.Local); got != "UTC" {
+		t.Errorf("zoneName with an empty TZ = %q, want UTC", got)
+	}
+}

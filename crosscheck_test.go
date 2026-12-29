@@ -123,68 +123,71 @@ func TestNextMatchesSlowSearch(t *testing.T) {
 		{"America/Santiago", time.Date(2024, 9, 7, 0, 0, 0, 0, time.UTC)}, // 00:00 to 01:00
 		{"Asia/Kathmandu", time.Date(2026, 2, 27, 0, 0, 0, 0, time.UTC)},  // no change, UTC+5:45
 	}
-	r := rand.New(rand.NewSource(11))
-	for _, win := range windows {
-		loc := mustLoad(t, win.zone)
-		from := win.from.Add(time.Duration(r.Intn(600)) * time.Minute)
-		end := win.from.AddDate(0, 0, 4)
-		type minute struct{ at, wall time.Time }
-		var minutes []minute
-		shown := map[time.Time]bool{}
-		for at := from.Add(time.Minute); !at.After(end); at = at.Add(time.Minute) {
-			wall := wallOf(at.In(loc))
-			minutes = append(minutes, minute{at, wall})
-			shown[wall] = true
-		}
-		last := minutes[len(minutes)-1].wall
-		var missing []time.Time
-		for wall := minutes[0].wall; wall.Before(last); wall = wall.Add(time.Minute) {
-			if !shown[wall] {
-				missing = append(missing, wall)
+	for i, win := range windows {
+		t.Run(win.zone, func(t *testing.T) {
+			t.Parallel()
+			r := rand.New(rand.NewSource(int64(i)))
+			loc := mustLoad(t, win.zone)
+			from := win.from.Add(time.Duration(r.Intn(600)) * time.Minute)
+			end := win.from.AddDate(0, 0, 4)
+			type minute struct{ at, wall time.Time }
+			var minutes []minute
+			shown := map[time.Time]bool{}
+			for at := from.Add(time.Minute); !at.After(end); at = at.Add(time.Minute) {
+				wall := wallOf(at.In(loc))
+				minutes = append(minutes, minute{at, wall})
+				shown[wall] = true
 			}
-		}
-		for range 150 {
-			expr := randomExpr(r)
-			var once, always, skipped []string
-			seen := map[time.Time]bool{wallOf(from.In(loc)): true}
-			for _, m := range minutes {
-				if !slowMatch(expr, m.wall) {
-					continue
-				}
-				text := m.at.In(loc).Format(time.RFC3339)
-				always = append(always, text)
-				if !seen[m.wall] {
-					once = append(once, text)
-				}
-				seen[m.wall] = true
-			}
-			for _, wall := range missing {
-				if slowMatch(expr, wall) {
-					skipped = append(skipped, wall.Format(time.DateTime))
+			last := minutes[len(minutes)-1].wall
+			var missing []time.Time
+			for wall := minutes[0].wall; wall.Before(last); wall = wall.Add(time.Minute) {
+				if !shown[wall] {
+					missing = append(missing, wall)
 				}
 			}
-			for _, dst := range []DST{DSTWallClock, DSTEveryInstant} {
-				want := once
-				if dst == DSTEveryInstant {
-					want = always
+			for range 150 {
+				expr := randomExpr(r)
+				var once, always, skipped []string
+				seen := map[time.Time]bool{wallOf(from.In(loc)): true}
+				for _, m := range minutes {
+					if !slowMatch(expr, m.wall) {
+						continue
+					}
+					text := m.at.In(loc).Format(time.RFC3339)
+					always = append(always, text)
+					if !seen[m.wall] {
+						once = append(once, text)
+					}
+					seen[m.wall] = true
 				}
-				s := mustParse(t, expr)
-				s.SetDST(dst)
-				var got, gotSkipped []string
-				for _, o := range s.Next(from, loc, len(want)+1) {
-					if o.Kind == Skipped {
-						if o.Wall.Before(last) {
-							gotSkipped = append(gotSkipped, o.Wall.Format(time.DateTime))
-						}
-					} else if !o.Time.After(end) {
-						got = append(got, o.Time.Format(time.RFC3339))
+				for _, wall := range missing {
+					if slowMatch(expr, wall) {
+						skipped = append(skipped, wall.Format(time.DateTime))
 					}
 				}
-				if !slices.Equal(got, want) || !slices.Equal(gotSkipped, skipped) {
-					t.Errorf("%q in %s after %s, DST rule %d:\n got %v skipped %v\nwant %v skipped %v",
-						expr, win.zone, from, dst, got, gotSkipped, want, skipped)
+				for _, dst := range []DST{DSTWallClock, DSTEveryInstant} {
+					want := once
+					if dst == DSTEveryInstant {
+						want = always
+					}
+					s := mustParse(t, expr)
+					s.SetDST(dst)
+					var got, gotSkipped []string
+					for _, o := range s.Next(from, loc, len(want)+1) {
+						if o.Kind == Skipped {
+							if o.Wall.Before(last) {
+								gotSkipped = append(gotSkipped, o.Wall.Format(time.DateTime))
+							}
+						} else if !o.Time.After(end) {
+							got = append(got, o.Time.Format(time.RFC3339))
+						}
+					}
+					if !slices.Equal(got, want) || !slices.Equal(gotSkipped, skipped) {
+						t.Errorf("%q in %s after %s, DST rule %d:\n got %v skipped %v\nwant %v skipped %v",
+							expr, win.zone, from, dst, got, gotSkipped, want, skipped)
+					}
 				}
 			}
-		}
+		})
 	}
 }

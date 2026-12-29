@@ -366,7 +366,10 @@ func zoneName(loc *time.Location) string {
 	if loc != time.Local {
 		return loc.String()
 	}
-	if tz := os.Getenv("TZ"); tz != "" {
+	if tz, set := os.LookupEnv("TZ"); set {
+		if tz == "" {
+			return "UTC" // as Go reads it
+		}
 		return strings.TrimPrefix(tz, ":")
 	}
 	if target, err := os.Readlink("/etc/localtime"); err == nil {

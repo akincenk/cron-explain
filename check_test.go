@@ -107,13 +107,37 @@ func TestCheckDSTOverMidnight(t *testing.T) {
 	}
 }
 
+func TestCheckNeverRunsFollowsRunList(t *testing.T) {
+	van := mustLoad(t, "America/Vancouver")
+	tests := []struct {
+		expr string
+		from time.Time
+		loc  *time.Location
+		want string
+	}{
+		// Already 2027 in UTC, but the run in Vancouver is still to come.
+		{"0 0 20 31 12 ? 2026", time.Date(2027, 1, 1, 2, 0, 0, 0, time.UTC), van, ""},
+		// The last run was earlier the same day.
+		{"0 0 0 1 1 ? 2027", time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC), time.UTC, "never-runs"},
+	}
+	for _, tt := range tests {
+		s, err := ParseDialect(tt.expr, Quartz)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := codes(s.Check(tt.from, tt.loc)); got != tt.want {
+			t.Errorf("Check(%q) = %q, want %q", tt.expr, got, tt.want)
+		}
+	}
+}
+
 func TestCheckNoLaterRuns(t *testing.T) {
 	s, err := ParseDialect("0 0 12 ? * MON 2020", Quartz)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := s.Check(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), time.UTC)
-	if codes(w) != "never-runs" || !strings.Contains(w[0].Message, "never runs after 2026-12-01") {
+	if codes(w) != "never-runs" || !strings.Contains(w[0].Message, "no run in the 30 years after 2026-12-01 00:00") {
 		t.Errorf("got %+v", w)
 	}
 }
