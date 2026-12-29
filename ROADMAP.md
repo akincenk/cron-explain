@@ -29,4 +29,4 @@ Planned work, about 30 hours in total. Each item has a GitHub issue with the `ro
 
 ## Releases
 
-14. **Release binaries** (2 h). A tag-triggered workflow that builds macOS, Linux and Windows binaries with SHA-256 checksums and attaches them to the GitHub release, with pinned actions and no extra services.
+14. **Release binaries** (2 h). A tag-triggered workflow that builds macOS, Linux and Windows binaries with SHA-256 checksums and attaches them to the GitHub release, with pinned actions and no extra services. **Done:** `release.yml` runs `.github/build-release.sh`; the next tag is the first to use it.
