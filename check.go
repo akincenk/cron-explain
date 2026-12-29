@@ -21,6 +21,9 @@ func (s *Schedule) Check(from time.Time, loc *time.Location) []Warning {
 		return nil
 	}
 	if s.neverRuns(from) {
+		if len(s.years) > 0 {
+			return []Warning{{"never-runs", fmt.Sprintf("This schedule never runs after %s: no later date matches every field.", from.In(loc).Format(time.DateOnly))}}
+		}
 		return []Warning{{"never-runs", "This schedule never runs: no date matches every field (for example February 30, or day 31 in a month that has 30 days)."}}
 	}
 	var w []Warning
@@ -111,39 +114,48 @@ func (s *Schedule) dstWarnings(from time.Time, loc *time.Location) []Warning {
 			continue
 		}
 		prev = off
+		// Clocks that jump over midnight skip times of the day before.
 		day := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
-		if seen[day] || !s.matchesDay(day) {
-			continue
-		}
-		seen[day] = true
-		var skipped, repeated []Occurrence
-		for _, o := range s.onDay(day, loc) {
-			switch o.Kind {
-			case Skipped:
-				skipped = append(skipped, o)
-			case Repeated:
-				repeated = append(repeated, o)
+		for _, day := range []time.Time{day.AddDate(0, 0, -1), day} {
+			if seen[day] || !s.matchesDay(day) {
+				continue
 			}
+			seen[day] = true
+			w = append(w, s.dstWarningsOn(day, loc)...)
 		}
-		date := day.Format(time.DateOnly)
-		if len(skipped) > 0 {
-			result := "so there is no run."
-			if change, gap := clockChange(skipped[0].Wall, loc); s.dst == DSTCronie && !s.everyInstant() && gap < cronieMaxGap {
-				result = "so cronie runs the job right after the change, at " + change.Format("15:04 MST") + "."
-			}
-			w = append(w, Warning{"dst-skip", fmt.Sprintf("On %s clocks in %s move forward: %s %s that day, %s",
-				date, loc, span(skipped), verb(skipped, "does not exist", "do not exist"), result)})
+	}
+	return w
+}
+
+func (s *Schedule) dstWarningsOn(day time.Time, loc *time.Location) []Warning {
+	var w []Warning
+	var skipped, repeated []Occurrence
+	for _, o := range s.onDay(day, loc) {
+		switch o.Kind {
+		case Skipped:
+			skipped = append(skipped, o)
+		case Repeated:
+			repeated = append(repeated, o)
 		}
-		if len(repeated) > 0 {
-			result := fmt.Sprintf("this tool counts one run each, at the first one (%s).", repeated[0].Time.Format("MST"))
-			if s.everyInstant() {
-				result = "the job runs both times."
-			} else if s.dst == DSTCronie {
-				result = fmt.Sprintf("cronie runs the job only the first time (%s).", repeated[0].Time.Format("MST"))
-			}
-			w = append(w, Warning{"dst-repeat", fmt.Sprintf("On %s clocks in %s move back: %s %s twice; %s",
-				date, loc, span(repeated), verb(repeated, "happens", "happen"), result)})
+	}
+	date := day.Format(time.DateOnly)
+	if len(skipped) > 0 {
+		result := "so there is no run."
+		if change, gap := clockChange(skipped[0].Wall, loc); s.dst == DSTCronie && !s.everyInstant() && gap < cronieMaxGap {
+			result = "so cronie runs the job right after the change, at " + change.Format("15:04 MST") + "."
 		}
+		w = append(w, Warning{"dst-skip", fmt.Sprintf("On %s clocks in %s move forward: %s %s that day, %s",
+			date, loc, span(skipped), verb(skipped, "does not exist", "do not exist"), result)})
+	}
+	if len(repeated) > 0 {
+		result := fmt.Sprintf("this tool counts one run each, at the first one (%s).", repeated[0].Time.Format("MST"))
+		if s.everyInstant() {
+			result = "the job runs both times."
+		} else if s.dst == DSTCronie {
+			result = fmt.Sprintf("cronie runs the job only the first time (%s).", repeated[0].Time.Format("MST"))
+		}
+		w = append(w, Warning{"dst-repeat", fmt.Sprintf("On %s clocks in %s move back: %s %s twice; %s",
+			date, loc, span(repeated), verb(repeated, "happens", "happen"), result)})
 	}
 	return w
 }

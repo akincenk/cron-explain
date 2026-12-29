@@ -96,3 +96,24 @@ func TestCheckDSTCronie(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckDSTOverMidnight(t *testing.T) {
+	// Nuuk moved from 2026-03-28 23:00 to 2026-03-29 00:00.
+	nuuk := mustLoad(t, "America/Nuuk")
+	from := time.Date(2026, 1, 1, 0, 0, 0, 0, nuuk)
+	w := mustParse(t, "30 23 28 3 *").Check(from, nuuk)
+	if codes(w) != "dst-skip" || !strings.HasPrefix(w[0].Message, "On 2026-03-28 ") {
+		t.Errorf("got %+v", w)
+	}
+}
+
+func TestCheckNoLaterRuns(t *testing.T) {
+	s, err := ParseDialect("0 0 12 ? * MON 2020", Quartz)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := s.Check(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), time.UTC)
+	if codes(w) != "never-runs" || !strings.Contains(w[0].Message, "never runs after 2026-12-01") {
+		t.Errorf("got %+v", w)
+	}
+}

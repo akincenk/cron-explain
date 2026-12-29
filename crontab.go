@@ -19,7 +19,10 @@ type CrontabEntry struct {
 	// TZ is the value of CRON_TZ in effect for this line, or "" when the
 	// file has not set it. Like cronie, only CRON_TZ changes when a job
 	// runs; TZ is passed to the command and is not used for the schedule.
-	TZ       string
+	TZ string
+	// TZSet reports whether a CRON_TZ line, even an empty one, came before.
+	// cronie then treats clock changes differently (see DSTCronie).
+	TZSet    bool
 	Schedule *Schedule // nil when Err is set
 	Err      error
 }
@@ -38,7 +41,7 @@ var envLine = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$`)
 // the returned error is only for problems reading r.
 func ParseCrontab(r io.Reader, system bool) ([]CrontabEntry, error) {
 	var entries []CrontabEntry
-	tz := ""
+	tz, tzSet := "", false
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
 	for n := 1; sc.Scan(); n++ {
@@ -48,11 +51,13 @@ func ParseCrontab(r io.Reader, system bool) ([]CrontabEntry, error) {
 		}
 		if m := envLine.FindStringSubmatch(line); m != nil {
 			if m[1] == "CRON_TZ" {
-				tz = unquote(m[2])
+				tz, tzSet = unquote(m[2]), true
 			}
 			continue
 		}
-		entries = append(entries, parseJobLine(n, line, tz, system))
+		e := parseJobLine(n, line, tz, system)
+		e.TZSet = tzSet
+		entries = append(entries, e)
 	}
 	return entries, sc.Err()
 }

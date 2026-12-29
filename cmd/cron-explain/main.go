@@ -228,6 +228,9 @@ func newReport(s *cronexplain.Schedule, opt options) *report {
 			r.Warnings = append(r.Warnings, w)
 		}
 	}
+	if opt.prev > 0 {
+		r.Previous = []runEntry{}
+	}
 	for _, o := range s.Prev(opt.from, opt.loc, opt.prev) {
 		r.Previous = append(r.Previous, toRun(o, opt.clock12))
 	}
@@ -294,11 +297,8 @@ func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer
 		case z == nil:
 			fe.Error = fmt.Sprintf("line %d: unknown time zone %q in CRON_TZ", e.Line, e.TZ)
 		default:
-			if opt.cronie && e.TZ == "" {
+			if opt.cronie && !e.TZSet {
 				e.Schedule.SetDST(cronexplain.DSTCronie)
-			} else if opt.cronie {
-				// cronie catches up only on changes in its own zone.
-				e.Schedule.SetDST(cronexplain.DSTEveryInstant)
 			}
 			lineOpt := opt
 			lineOpt.loc = z
@@ -379,7 +379,7 @@ type report struct {
 	Expression  string                `json:"expression"`
 	Description string                `json:"description"`
 	TimeZone    string                `json:"time_zone"`
-	Previous    []runEntry            `json:"previous_runs,omitempty"`
+	Previous    []runEntry            `json:"previous_runs,omitzero"` // nil without -prev
 	Runs        []runEntry            `json:"runs"`
 	Warnings    []cronexplain.Warning `json:"warnings"`
 }
