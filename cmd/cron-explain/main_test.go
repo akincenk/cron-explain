@@ -346,3 +346,20 @@ func TestPreviousRuns(t *testing.T) {
 		t.Errorf("-prev -1: exit %d, want 2", code)
 	}
 }
+
+func TestTwelveHourClock(t *testing.T) {
+	_, out, _ := runCLI("-12h", "-dst", "cronie", "-tz", "America/Toronto", "-from", "2026-03-07 00:00", "-n", "2", "30 2 * * *")
+	for _, want := range []string{
+		"At 2:30 AM.",
+		"  2026-03-07 2:30:00 AM EST (-05:00) Sat\n",
+		"  2026-03-08 3:00:00 AM EDT (-04:00) runs late: 2:30:00 AM does not exist",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+	_, out, _ = runCLI("-12h", "-tz", "America/Toronto", "-from", "2026-11-01 00:00", "-n", "1", "30 1 * * *")
+	if want := "2026-11-01 1:30:00 AM EDT (-04:00) runs once; this time happens again at 1:30:00 AM EST (-05:00)"; !strings.Contains(out, want) {
+		t.Errorf("output missing %q:\n%s", want, out)
+	}
+}

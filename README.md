@@ -177,6 +177,7 @@ The exit code is 1 when any line has an error; the other lines are still reporte
 | `-n` | 5 | how many next runs to list (0 to 1000) |
 | `-prev` | 0 | how many previous runs to list, up to and including `-from` (0 to 1000); answers "should this have run last night?" |
 | `-from` | now | list runs after this time: RFC 3339 or `YYYY-MM-DD HH:MM` in the `-tz` zone |
+| `-12h` | off | write times like `9:30 AM` in descriptions and run lists; warnings and the times in JSON stay in 24-hour form |
 | `-json` | off | print JSON (`expression`, `description`, `time_zone`, `runs`, `warnings`, and `previous_runs` with `-prev`) |
 | `-file` | none | check every job line of a crontab file, `-` for standard input |
 | `-system` | off | with `-file`: lines have a user column (`/etc/crontab`, `/etc/cron.d`) |

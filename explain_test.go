@@ -62,3 +62,21 @@ func TestOrdinal(t *testing.T) {
 		}
 	}
 }
+
+func TestExplain12(t *testing.T) {
+	tests := []struct{ expr, want string }{
+		{"30 9 * * 1-5", "At 9:30 AM, on Monday through Friday."},
+		{"0 0,12 * * *", "At 12:00 AM and 12:00 PM."},
+		{"15 5 13 * * *", "At 1:05:15 PM."},
+		{"*/15 9-17 * * *", "Every 15 minutes, from 9:00 AM through 5:59 PM."},
+		{"*/15 9 * * *", "Every 15 minutes, from 9:00 AM through 9:59 AM."},
+		{"*/15 9,17 * * *", "Every 15 minutes, during hours 9 AM and 5 PM."},
+		{"*/15 8-20/2 * * *", "Every 15 minutes, every 2 hours from 8:00 AM through 8:59 PM."},
+	}
+	for _, tt := range tests {
+		s := mustParse(t, tt.expr)
+		if got := s.Explain12(); got != tt.want {
+			t.Errorf("Explain12(%q)\n got %q\nwant %q", tt.expr, got, tt.want)
+		}
+	}
+}
