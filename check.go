@@ -17,7 +17,7 @@ type Warning struct {
 // missing in short months, and run times that daylight saving changes skip
 // or repeat in loc during the year after from.
 func (s *Schedule) Check(from time.Time, loc *time.Location) []Warning {
-	if s.reboot {
+	if s.untimed() {
 		return nil
 	}
 	if s.neverRuns(from) {
@@ -34,6 +34,7 @@ func (s *Schedule) Check(from time.Time, loc *time.Location) []Warning {
 	switch {
 	case domR && dowR:
 		w = append(w, Warning{"day-or-weekday", "Day of month and day of week are both set, so cron runs on days that match either one, not only days that match both."})
+	case s.robfig: // it only looks for a plain "*", so "*/2" is a set field
 	case !s.isAll(DayOfMonth) && dowR, !s.isAll(DayOfWeek) && domR:
 		w = append(w, Warning{"star-step-day", "One day field starts with \"*/\" and the other is set. Vixie cron and cronie require both to match (this tool does the same); some other schedulers, such as robfig/cron in Go, run when either matches."})
 	}
@@ -49,7 +50,7 @@ func (s *Schedule) Check(from time.Time, loc *time.Location) []Warning {
 				p.step, f, 0, p.step, last, size-last, f, p.step)})
 		}
 	}
-	if domR && !dowR {
+	if domR && !dowR && !s.parts[DayOfMonth][0].star {
 		w = append(w, s.shortMonthWarnings()...)
 	}
 	return append(w, s.dstWarnings(from, loc)...)
@@ -130,8 +131,12 @@ func (s *Schedule) dstWarnings(from time.Time, loc *time.Location) []Warning {
 				date, loc, span(skipped), verb(skipped, "does not exist", "do not exist"))})
 		}
 		if len(repeated) > 0 {
-			w = append(w, Warning{"dst-repeat", fmt.Sprintf("On %s clocks in %s move back: %s %s twice; this tool counts one run each, at the first one (%s).",
-				date, loc, span(repeated), verb(repeated, "happens", "happen"), repeated[0].Time.Format("MST"))})
+			msg := fmt.Sprintf("On %s clocks in %s move back: %s %s twice; this tool counts one run each, at the first one (%s).",
+				date, loc, span(repeated), verb(repeated, "happens", "happen"), repeated[0].Time.Format("MST"))
+			if s.robfig {
+				msg += " robfig/cron runs both times."
+			}
+			w = append(w, Warning{"dst-repeat", msg})
 		}
 	}
 	return w
