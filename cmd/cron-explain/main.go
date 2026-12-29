@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	_ "time/tzdata" // fallback zone data for systems without it
 
 	cronexplain "github.com/akincenk/cron-explain"
 )
@@ -60,6 +59,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 	n := fs.Int("n", 5, "how many next runs to list (0 to list none)")
 	prev := fs.Int("prev", 0, "how many previous runs to list, up to and including -from")
 	fromText := fs.String("from", "", `start listing after this time: RFC 3339 ("2026-03-08T00:00:00-08:00") or "2006-01-02 15:04" in the -tz zone (default: now)`)
+	builtinTZ := fs.Bool("builtin-tz", false, "use the built-in tz database, version "+builtinVersion+", instead of the system's")
 	clock12 := fs.Bool("12h", false, "write times like 9:30 AM in descriptions and run lists")
 	asJSON := fs.Bool("json", false, "print JSON instead of text")
 	file := fs.String("file", "", `check every job line of this crontab file, or with -dialect quartz or robfig a file with one expression per line ("-" reads standard input)`)
@@ -125,10 +125,18 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 			return 2
 		}
 	}
+	zones := &zoneSource{builtinOnly: *builtinTZ}
 	loc := time.Local
+	if *tzName == "" && *builtinTZ {
+		var err error
+		if loc, err = zones.load(zoneName(loc)); err != nil {
+			fmt.Fprintf(stderr, "cron-explain: -builtin-tz: this computer's zone (%s) is not in it, name one with -tz\n", zoneName(time.Local))
+			return 2
+		}
+	}
 	if *tzName != "" {
 		var err error
-		if loc, err = time.LoadLocation(*tzName); err != nil {
+		if loc, err = zones.load(*tzName); err != nil {
 			fmt.Fprintf(stderr, "cron-explain: unknown time zone %q (use an IANA name such as America/Vancouver)\n", *tzName)
 			return 2
 		}
@@ -142,7 +150,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 		}
 	}
 
-	opt := options{loc: loc, from: from, n: *n, prev: *prev, asJSON: *asJSON, ignore: ignore, strict: *strict, cronie: cronie, clock12: *clock12, dialect: dialect}
+	opt := options{loc: loc, from: from, n: *n, prev: *prev, asJSON: *asJSON, ignore: ignore, strict: *strict, cronie: cronie, clock12: *clock12, dialect: dialect, zones: zones}
 	if *file != "" {
 		return runFile(*file, *system, stdin, stdout, stderr, opt)
 	}
@@ -170,6 +178,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 		}
 	} else {
 		printText(stdout, r.Expression, *r, s, opt)
+		fmt.Fprintf(stdout, "\nTime zone data: %s\n", opt.zones)
 	}
 	if opt.strict && len(r.Warnings) > 0 {
 		return 3
@@ -211,6 +220,7 @@ type options struct {
 	cronie  bool
 	clock12 bool
 	dialect cronexplain.Dialect
+	zones   *zoneSource
 }
 
 func newReport(s *cronexplain.Schedule, opt options) *report {
@@ -218,6 +228,7 @@ func newReport(s *cronexplain.Schedule, opt options) *report {
 		Expression:  s.String(),
 		Description: s.Explain(),
 		TimeZone:    zoneName(opt.loc),
+		TZDatabase:  opt.zones.String(),
 		Runs:        []runEntry{},
 	}
 	if opt.clock12 {
@@ -286,7 +297,7 @@ func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer
 		fe := fileEntry{Line: e.Line, User: e.User, Command: e.Command}
 		z, ok := zones[e.TZ]
 		if !ok {
-			if z, err = time.LoadLocation(e.TZ); err != nil {
+			if z, err = opt.zones.load(e.TZ); err != nil {
 				z = nil
 			}
 			zones[e.TZ] = z
@@ -336,7 +347,8 @@ func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer
 			return 1
 		}
 	} else {
-		fmt.Fprintln(stdout, "\n"+summary(out, unit))
+		fmt.Fprintf(stdout, "\nTime zone data: %s\n", opt.zones)
+		fmt.Fprintln(stdout, summary(out, unit))
 	}
 	if code == 0 && opt.strict {
 		for _, e := range out {
@@ -379,6 +391,7 @@ type report struct {
 	Expression  string                `json:"expression"`
 	Description string                `json:"description"`
 	TimeZone    string                `json:"time_zone"`
+	TZDatabase  string                `json:"tz_database"`
 	Previous    []runEntry            `json:"previous_runs,omitzero"` // nil without -prev
 	Runs        []runEntry            `json:"runs"`
 	Warnings    []cronexplain.Warning `json:"warnings"`
