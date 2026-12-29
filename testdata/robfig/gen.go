@@ -4,9 +4,10 @@
 //	go mod init gen && go get github.com/robfig/cron/v3@v3.0.1
 //	go run gen.go > robfig-3.0.1.txt
 //
-// Each line is the expression, a tab, and either ERR or the Unix times of
-// the next five runs in UTC after 2027-01-01 (fewer when there are none
-// within robfig/cron's five-year search).
+// Each line is the expression, a tab, and either ERR or three lists of Unix
+// times separated by tabs: the next five runs after 2027-01-01 in UTC, and
+// after midnight of the two days in 2026 when clocks change in Toronto
+// (fewer when there are none within robfig/cron's five-year search).
 package main
 
 import (
@@ -76,6 +77,15 @@ func main() {
 	if len(os.Args) > 1 {
 		count, _ = strconv.Atoi(os.Args[1])
 	}
+	tor, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		panic(err)
+	}
+	starts := []time.Time{
+		time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 3, 8, 0, 0, 0, 0, tor),
+		time.Date(2026, 11, 1, 0, 0, 0, 0, tor),
+	}
 	months := strings.Fields("jan FEB Mar apr MAY jun jul AUG sep oct NOV dec")
 	days := strings.Fields("sun MON Tue wed THU fri SAT")
 	p := cron.NewParser(cron.SecondOptional | cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
@@ -91,14 +101,17 @@ func main() {
 			fmt.Println(expr + "\tERR")
 			continue
 		}
-		var runs []string
-		t := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
-		for range 5 {
-			if t = s.Next(t); t.IsZero() {
-				break
+		fmt.Print(expr)
+		for _, t := range starts {
+			var runs []string
+			for range 5 {
+				if t = s.Next(t); t.IsZero() {
+					break
+				}
+				runs = append(runs, strconv.FormatInt(t.Unix(), 10))
 			}
-			runs = append(runs, strconv.FormatInt(t.Unix(), 10))
+			fmt.Print("\t" + strings.Join(runs, " "))
 		}
-		fmt.Println(expr + "\t" + strings.Join(runs, " "))
+		fmt.Println()
 	}
 }

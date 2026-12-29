@@ -300,3 +300,32 @@ func TestRobfigDialect(t *testing.T) {
 		t.Errorf("exit %d, output:\n%s", code, out)
 	}
 }
+
+func TestDSTCronie(t *testing.T) {
+	code, out, _ := runCLI("-dst", "cronie", "-tz", "America/Toronto", "-from", "2026-03-07 12:00", "-n", "1", "30 2 * * *")
+	if code != 0 || !strings.Contains(out, "2026-03-08 03:00:00 EDT (-04:00) runs late: 02:30:00 does not exist") {
+		t.Errorf("exit %d, output:\n%s", code, out)
+	}
+	for _, args := range [][]string{
+		{"-dst", "cronie", "-dialect", "quartz", "0 0 12 * * ?"},
+		{"-dst", "cronie", "0 30 2 * * *"},
+		{"-dst", "vixie", "30 2 * * *"},
+	} {
+		if code, _, errOut := runCLI(args...); code != 2 || !strings.Contains(errOut, "-dst") {
+			t.Errorf("%v: exit %d, stderr %q", args, code, errOut)
+		}
+	}
+}
+
+func TestDSTCronieFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "crontab")
+	tab := "30 2 * * * own-zone\nCRON_TZ=America/New_York\n30 2 * * * other-zone\n"
+	if err := os.WriteFile(path, []byte(tab), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := runCLI("-dst", "cronie", "-tz", "America/Toronto", "-from", "2026-03-07 12:00", "-n", "1", "-file", path)
+	own, other, _ := strings.Cut(out, "other-zone")
+	if code != 0 || !strings.Contains(own, "runs late") || !strings.Contains(other, "02:30:00 skipped") {
+		t.Errorf("exit %d, output:\n%s", code, out)
+	}
+}

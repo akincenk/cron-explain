@@ -63,6 +63,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 	strict := fs.Bool("strict", false, "exit 3 when any warning is left after -ignore (for CI checks)")
 	ignoreText := fs.String("ignore", "", "comma-separated warning codes to leave out, such as dst-skip,uneven-step")
 	dialectName := fs.String("dialect", "standard", `"standard" (Vixie cron, cronie), "quartz" (Quartz Scheduler) or "robfig" (robfig/cron for Go, Kubernetes CronJob)`)
+	dst := fs.String("dst", "wall", `what clock changes do to run times: "wall" (each clock time runs once, a missing one not at all) or "cronie" (as the cronie daemon does); -dialect robfig always follows robfig/cron`)
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -85,6 +86,15 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 	}
 	if dialect != cronexplain.Standard && *file != "" {
 		fmt.Fprintf(stderr, "cron-explain: -dialect %s reads one expression; -file is for crontab files\n", *dialectName)
+		return 2
+	}
+	if *dst != "wall" && *dst != "cronie" {
+		fmt.Fprintf(stderr, "cron-explain: -dst: unknown value %q (known: wall, cronie)\n", *dst)
+		return 2
+	}
+	cronie := *dst == "cronie"
+	if cronie && dialect != cronexplain.Standard {
+		fmt.Fprintln(stderr, "cron-explain: -dst cronie needs -dialect standard")
 		return 2
 	}
 	if *system && *file == "" {
@@ -124,7 +134,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 	}
 
 	if *file != "" {
-		return runFile(*file, *system, stdin, stdout, stderr, loc, from, *n, *asJSON, ignore, *strict)
+		return runFile(*file, *system, stdin, stdout, stderr, loc, from, *n, *asJSON, ignore, *strict, cronie)
 	}
 
 	// Joining lets an unquoted expression with no "*" still work: 0 9 1 1 1
@@ -132,6 +142,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, now time.Time
 	if err != nil {
 		fmt.Fprintf(stderr, "cron-explain: %v\n", err)
 		return 1
+	}
+	if cronie {
+		if s.HasSeconds() {
+			fmt.Fprintln(stderr, "cron-explain: -dst cronie: cronie has no seconds field, use 5 fields")
+			return 2
+		}
+		s.SetDST(cronexplain.DSTCronie)
 	}
 	r := newReport(s, loc, from, *n, ignore)
 	if *asJSON {
@@ -205,7 +222,7 @@ type fileEntry struct {
 // runFile checks every job line of a crontab. It exits 1 when any line
 // has an error and still reports the other lines; with strict it exits 3
 // when there are warnings but no errors.
-func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer, loc *time.Location, from time.Time, n int, asJSON bool, ignore map[string]bool, strict bool) int {
+func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer, loc *time.Location, from time.Time, n int, asJSON bool, ignore map[string]bool, strict, cronie bool) int {
 	in := stdin
 	if path != "-" {
 		f, err := os.Open(path)
@@ -239,6 +256,12 @@ func runFile(path string, system bool, stdin io.Reader, stdout, stderr io.Writer
 		case z == nil:
 			fe.Error = fmt.Sprintf("line %d: unknown time zone %q in CRON_TZ", e.Line, e.TZ)
 		default:
+			if cronie && e.TZ == "" {
+				e.Schedule.SetDST(cronexplain.DSTCronie)
+			} else if cronie {
+				// cronie catches up only on changes in its own zone.
+				e.Schedule.SetDST(cronexplain.DSTEveryInstant)
+			}
 			fe.report = newReport(e.Schedule, z, from, n, ignore)
 		}
 		if fe.Error != "" {

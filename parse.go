@@ -99,6 +99,7 @@ type Schedule struct {
 	expr       string
 	reboot     bool
 	hasSeconds bool
+	dst        DST
 	parts      [6][]part
 	bits       [6]uint64
 

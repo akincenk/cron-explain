@@ -1,6 +1,7 @@
 package cronexplain
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -148,5 +149,60 @@ func TestNextHalfHourZone(t *testing.T) {
 	occ := mustParse(t, "15 2 * * *").Next(from, lh, 1)
 	if len(occ) != 2 || occ[0].Kind != Skipped {
 		t.Fatalf("want a skipped 02:15 on 2026-10-04 then a run, got %v", formatRuns(occ))
+	}
+}
+
+func TestNextCronie(t *testing.T) {
+	tor := mustLoad(t, "America/Toronto")
+	spring := time.Date(2026, 3, 8, 0, 0, 0, 0, tor)
+	fall := time.Date(2026, 11, 1, 0, 0, 0, 0, tor)
+	tests := []struct {
+		expr string
+		from time.Time
+		want []string
+	}{
+		// Fixed times in the skipped hour run right after the change, in
+		// order and before a job due at 03:00 itself.
+		{"30 2 * * *", spring, []string{"late 02:30 2026-03-08T03:00:00-04:00", "2026-03-09T02:30:00-04:00"}},
+		{"0,30 2,3 * * *", spring, []string{"late 02:00 2026-03-08T03:00:00-04:00", "late 02:30 2026-03-08T03:00:00-04:00", "2026-03-08T03:00:00-04:00"}},
+		// A "*" at the start of the minute or hour field: scheduled normally.
+		{"*/30 2 * * *", spring, []string{"skip 02:00", "skip 02:30", "2026-03-09T02:00:00-04:00"}},
+		{"30 */2 * * *", spring, []string{"2026-03-08T00:30:00-05:00", "skip 02:30", "2026-03-08T04:30:00-04:00"}},
+		// Fixed times in the repeated hour run once.
+		{"30 1 * * *", fall, []string{"2026-11-01T01:30:00-04:00", "2026-11-02T01:30:00-05:00"}},
+		// Others run at both instants, in the order they happen.
+		{"*/30 1 * * *", fall, []string{"2026-11-01T01:00:00-04:00", "2026-11-01T01:30:00-04:00", "2026-11-01T01:00:00-05:00", "2026-11-01T01:30:00-05:00"}},
+		{"30 * * * *", fall.Add(time.Hour), []string{"2026-11-01T01:30:00-04:00", "2026-11-01T01:30:00-05:00", "2026-11-01T02:30:00-05:00"}},
+		{"@hourly", fall, []string{"2026-11-01T01:00:00-04:00", "2026-11-01T01:00:00-05:00", "2026-11-01T02:00:00-05:00"}},
+	}
+	for _, tt := range tests {
+		s := mustParse(t, tt.expr)
+		s.SetDST(DSTCronie)
+		var got []string
+		for _, o := range s.Next(tt.from, tor, len(tt.want)) {
+			text := o.Time.Format(time.RFC3339)
+			switch o.Kind {
+			case Late:
+				text = "late " + o.Wall.Format("15:04 ") + text
+			case Skipped:
+				text = "skip " + o.Wall.Format("15:04")
+			}
+			got = append(got, text)
+		}
+		if len(got) < len(tt.want) || !slices.Equal(got[:len(tt.want)], tt.want) {
+			t.Errorf("%s:\n got %v\nwant %v", tt.expr, got, tt.want)
+		}
+	}
+}
+
+func TestNextCronieLeavesLargeChanges(t *testing.T) {
+	// Samoa skipped all of 2011-12-30. cronie does not catch up on changes
+	// of three hours or more.
+	apia := mustLoad(t, "Pacific/Apia")
+	s := mustParse(t, "0 9 * * *")
+	s.SetDST(DSTCronie)
+	got := s.Next(time.Date(2011, 12, 29, 12, 0, 0, 0, apia), apia, 1)
+	if len(got) != 2 || got[0].Kind != Skipped || got[1].Time.Day() != 31 {
+		t.Errorf("got %v", formatRuns(got))
 	}
 }

@@ -78,3 +78,21 @@ func TestCheckDST(t *testing.T) {
 		t.Errorf("09:00 is never skipped, got %+v", w)
 	}
 }
+
+func TestCheckDSTCronie(t *testing.T) {
+	tor := mustLoad(t, "America/Toronto")
+	from := time.Date(2026, 6, 1, 0, 0, 0, 0, tor)
+	tests := []struct{ expr, want string }{
+		{"30 2 * * *", "02:30:00 does not exist that day, so cronie runs the job right after the change, at 03:00 EDT."},
+		{"*/30 2 * * *", "so there is no run."},
+		{"30 1 * * *", "01:30:00 happens twice; cronie runs the job only the first time (EDT)."},
+		{"*/30 1 * * *", "happen twice; the job runs both times."},
+	}
+	for _, tt := range tests {
+		s := mustParse(t, tt.expr)
+		s.SetDST(DSTCronie)
+		if w := s.Check(from, tor); len(w) != 1 || !strings.HasSuffix(w[0].Message, tt.want) {
+			t.Errorf("%s: got %+v, want %q", tt.expr, w, tt.want)
+		}
+	}
+}
