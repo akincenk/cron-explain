@@ -169,6 +169,14 @@ cron-explain -n 1 -system -file /etc/cron.d/backup
 
 The exit code is 1 when any line has an error; the other lines are still reported. With `-json` the output is a list of objects with `line`, `user`, `command`, the fields of a single report, and `error` for lines that could not be read.
 
+### Lists of Quartz or robfig expressions
+
+With `-dialect quartz` or `-dialect robfig`, `-file` reads one expression per line, for example the triggers of an application. Blank lines and lines that start with `#` are skipped. The report and the exit codes are the same as for crontab files, so `-strict` works in CI too.
+
+```console
+cron-explain -dialect quartz -n 1 -file examples/shop-triggers.quartz
+```
+
 ### Flags
 
 | Flag | Default | Meaning |
@@ -179,12 +187,12 @@ The exit code is 1 when any line has an error; the other lines are still reporte
 | `-from` | now | list runs after this time: RFC 3339 or `YYYY-MM-DD HH:MM` in the `-tz` zone |
 | `-12h` | off | write times like `9:30 AM` in descriptions and run lists; warnings and the times in JSON stay in 24-hour form |
 | `-json` | off | print JSON (`expression`, `description`, `time_zone`, `runs`, `warnings`, and `previous_runs` with `-prev`) |
-| `-file` | none | check every job line of a crontab file, `-` for standard input |
+| `-file` | none | check every job line of a crontab file (or every line of a list with `-dialect`), `-` for standard input |
 | `-system` | off | with `-file`: lines have a user column (`/etc/crontab`, `/etc/cron.d`) |
 | `-strict` | off | exit 3 when any warning is left after `-ignore` |
 | `-ignore` | none | comma-separated warning codes to leave out, such as `dst-skip,uneven-step`; an unknown code is an error |
 | `-dst` | `wall` | `wall` (each clock time runs once, a missing one not at all) or `cronie` (as the cronie daemon does); see [Daylight saving time](#daylight-saving-time) |
-| `-dialect` | `standard` | `standard` (Vixie cron, cronie), `quartz` (Quartz Scheduler) or `robfig` (robfig/cron for Go, Kubernetes CronJob); `quartz` and `robfig` read one expression, not `-file` |
+| `-dialect` | `standard` | `standard` (Vixie cron, cronie), `quartz` (Quartz Scheduler) or `robfig` (robfig/cron for Go, Kubernetes CronJob); with the last two, `-file` reads one expression per line |
 
 Exit codes: 0 success, 1 invalid expression (or any invalid line with `-file`), 2 invalid flags or unreadable file, 3 warnings with `-strict` (only when nothing is invalid).
 

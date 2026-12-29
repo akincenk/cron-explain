@@ -8,7 +8,8 @@ import (
 	"strings"
 )
 
-// CrontabEntry is one job line of a crontab file.
+// CrontabEntry is one job line of a crontab file, or one line of a list of
+// expressions (see ParseList), which has no User, Command or TZ.
 type CrontabEntry struct {
 	Line    int    // 1-based line number in the file
 	Text    string // the line as written, without leading and trailing blanks
@@ -52,6 +53,29 @@ func ParseCrontab(r io.Reader, system bool) ([]CrontabEntry, error) {
 			continue
 		}
 		entries = append(entries, parseJobLine(n, line, tz, system))
+	}
+	return entries, sc.Err()
+}
+
+// ParseList reads one expression per line in the given dialect, for example
+// the triggers of a Quartz application. Blank lines and lines that start
+// with "#" are skipped. An expression that cannot be read is returned with
+// Err set; the returned error is only for problems reading r.
+func ParseList(r io.Reader, d Dialect) ([]CrontabEntry, error) {
+	var entries []CrontabEntry
+	sc := bufio.NewScanner(r)
+	for n := 1; sc.Scan(); n++ {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		e := CrontabEntry{Line: n, Text: line, Expr: line}
+		if s, err := ParseDialect(line, d); err != nil {
+			e.Err = fmt.Errorf("line %d: %w", n, err)
+		} else {
+			e.Schedule = s
+		}
+		entries = append(entries, e)
 	}
 	return entries, sc.Err()
 }

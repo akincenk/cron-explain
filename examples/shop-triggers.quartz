@@ -1,0 +1,12 @@
+# Made-up Quartz triggers of a small shop application, one per line.
+# Nightly stock report
+0 0 2 ? * MON-FRI
+# Supplier call list, third Friday
+0 15 10 ? * 6#3
+# Month-end invoices
+0 0 23 L * ?
+
+# Meant as the last day of the month, but L alone is Saturday here
+0 0 12 ? * L
+# One day field has to be "?"
+0 0 6 * * *
