@@ -24,7 +24,7 @@ Planned work, about 30 hours in total. Each item has a GitHub issue with the `ro
 ## Quality
 
 11. **Fuzz and cross-check tests** (2 h). A `go test -fuzz` target for `Parse`, and a test that compares `Next` with a slow minute-by-minute search over random expressions and zones. **Done:** `FuzzParse` and `TestNextMatchesSlowSearch`, around clock changes in four zones.
-12. **Faster search for long gaps** (2 h). `Next` builds every time of a matching day; skip non-matching months and hours directly and add benchmarks for second-level schedules and rare dates like February 29 on a Monday.
+12. **Faster search for long gaps** (2 h). `Next` builds every time of a matching day; skip non-matching months and hours directly and add benchmarks for second-level schedules and rare dates like February 29 on a Monday. **Done:** `BenchmarkNext`; times are built only when they are listed, except near a clock change.
 13. **Package examples** (1 h). `Example` functions for `Parse`, `Explain`, `Next` and `Check` so they show on pkg.go.dev.
 
 ## Releases
