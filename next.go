@@ -116,6 +116,40 @@ func (s *Schedule) Next(from time.Time, loc *time.Location, n int) []Occurrence 
 	return out
 }
 
+// Prev returns the last n runs at or before from, in loc, oldest first.
+// Like Next it includes Skipped entries without counting them, and looks at
+// most 30 years away.
+func (s *Schedule) Prev(from time.Time, loc *time.Location, n int) []Occurrence {
+	var out []Occurrence
+	if n <= 0 || s.untimed() {
+		return out
+	}
+	from = from.In(loc)
+	fromWall := wallOf(from)
+	day := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, time.UTC)
+	end := day.AddDate(-searchYears, 0, 0)
+	runs := 0
+	for ; runs < n && day.After(end); day = day.AddDate(0, 0, -1) {
+		if !s.matchesDay(day) {
+			continue
+		}
+		for _, o := range slices.Backward(s.runsOnDay(day, loc)) {
+			if o.Kind == Skipped && o.Wall.After(fromWall) || o.Kind != Skipped && o.Time.After(from) {
+				continue
+			}
+			out = append(out, o)
+			if o.Kind != Skipped {
+				runs++
+				if runs == n {
+					break
+				}
+			}
+		}
+	}
+	slices.Reverse(out)
+	return out
+}
+
 // matchesDay applies the cron day rule: when both day fields are restricted
 // a day matches if either one does, otherwise both must match.
 func (s *Schedule) matchesDay(day time.Time) bool {

@@ -329,3 +329,20 @@ func TestDSTCronieFile(t *testing.T) {
 		t.Errorf("exit %d, output:\n%s", code, out)
 	}
 }
+
+func TestPreviousRuns(t *testing.T) {
+	args := []string{"-tz", "UTC", "-from", "2026-11-23 09:00", "-prev", "2", "-n", "1", "0 2 * * 1-5"}
+	code, out, _ := runCLI(args...)
+	want := "Previous runs (UTC):\n  2026-11-20 02:00:00 UTC (+00:00) Fri\n  2026-11-23 02:00:00 UTC (+00:00) Mon\n\nNext runs (UTC):\n  2026-11-24"
+	if code != 0 || !strings.Contains(out, want) {
+		t.Errorf("exit %d, output:\n%s", code, out)
+	}
+	_, out, _ = runCLI(append([]string{"-json"}, args...)...)
+	var r report
+	if err := json.Unmarshal([]byte(out), &r); err != nil || len(r.Previous) != 2 || r.Previous[1].Time != "2026-11-23T02:00:00Z" {
+		t.Errorf("err %v, report %+v", err, r)
+	}
+	if code, _, _ := runCLI("-prev", "-1", "@daily"); code != 2 {
+		t.Errorf("-prev -1: exit %d, want 2", code)
+	}
+}
